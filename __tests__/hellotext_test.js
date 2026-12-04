@@ -1432,6 +1432,7 @@ describe('when resolving multiple popups', () => {
       window.history.pushState({}, '', '/#/ofertas?utm_source=email')
       window.history.replaceState({}, '', '/#!/ofertas?utm_source=sms')
       expect(requests.map(({ path }) => path)).toEqual(['/', '/electrohogar', '/#/ofertas'])
+      expect(Hellotext.visitCampaign).toEqual({ source: 'sms' })
 
       respond(2, 'offers')
       await tick()
