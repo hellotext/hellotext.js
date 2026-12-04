@@ -146,8 +146,8 @@ class Popup {
     return popup
   }
 
-  static async resolve({ path, finishedIds = [], ...options } = {}) {
-    const resolved = await API.popups.resolve({ path, finishedIds })
+  static async resolve({ path, finishedIds = [], signal, ...options } = {}) {
+    const resolved = await API.popups.resolve({ path, finishedIds, signal })
     const popup = new Popup(
       {
         id: resolved?.id || null,

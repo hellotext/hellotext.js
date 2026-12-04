@@ -171,6 +171,7 @@ class Hellotext {
       const alert = this.alert
       let popupOpened = false
       let generation = 0
+      let resolution
       const initialized = () => {
         return (
           this.business === businessContext && this.initializationVersion === initializationVersion
@@ -190,6 +191,7 @@ class Hellotext {
 
       const loadPopup = () => {
         const request = ++generation
+        resolution?.abort()
         const shouldMount = () => initialized() && generation === request
         this.popup?.unmount?.()
         this.popup = undefined
@@ -200,8 +202,10 @@ class Hellotext {
           if (shouldMount()) onActivity(active)
         }
 
+        if (shouldResolveOnServer) resolution = new AbortController()
         const loader = shouldResolveOnServer
           ? Popup.resolve({
+              signal: resolution.signal,
               path: this.currentPopupPath(),
               finishedIds: configuredPopupIds.filter(id => Popup.finished(id)),
               container: resolvedPopupConfig.container,
@@ -232,11 +236,14 @@ class Hellotext {
       widgetLoads.push(loadPopup())
 
       if (shouldResolveOnServer && typeof window !== 'undefined') {
-        this.watchPopupResolution(() => {
-          if (!initialized()) return
-          this.recordPageView()
-          loadPopup().catch(() => {})
-        })
+        this.watchPopupResolution(
+          () => {
+            if (!initialized()) return
+            this.recordPageView()
+            loadPopup().catch(() => {})
+          },
+          () => resolution?.abort(),
+        )
       }
     }
 
@@ -266,7 +273,7 @@ class Hellotext {
     return this.pageRoute() || '/'
   }
 
-  static watchPopupResolution(onRouteChange) {
+  static watchPopupResolution(onRouteChange, stopResolution) {
     if (
       typeof window === 'undefined' ||
       typeof window.addEventListener !== 'function' ||
@@ -318,6 +325,7 @@ class Hellotext {
 
     this.stopPopupRouteWatcher = () => {
       active = false
+      stopResolution()
       events.forEach(event => window.removeEventListener(event, checkRoute))
       if (window.history.pushState === patchedPushState) {
         window.history.pushState = originalPushState

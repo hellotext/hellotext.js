@@ -31,7 +31,7 @@ class PopupsAPI {
    * @param {Array<String>} [options.finishedIds]
    * @returns {Promise<{ id: String|null, html: Element }|null>}
    */
-  static async resolve({ path = '', finishedIds = [] } = {}) {
+  static async resolve({ path = '', finishedIds = [], signal } = {}) {
     const url = this.buildUrl(`${this.endpoint}/resolve`)
     url.searchParams.append('viewport', this.viewportDevice)
     if (path) url.searchParams.append('path', path)
@@ -39,12 +39,25 @@ class PopupsAPI {
       if (id) url.searchParams.append('finished_ids[]', id)
     })
 
-    const result = await this.fetchAndParse(url)
-    if (!result?.id || result.id !== result.html.getAttribute('data-hellotext--popup-id-value')) {
-      return null
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    const reportFailure = reason => {
+      if (!signal?.aborted) console.warn('Hellotext popup resolution failed:', reason)
     }
 
-    return result
+    if (signal?.aborted) return null
+    signal?.addEventListener('abort', cancel, { once: true })
+    const timeout = setTimeout(() => {
+      reportFailure('timeout')
+      cancel()
+    }, 10_000)
+
+    try {
+      return await this.fetchAndParse(url, { signal: controller.signal, reportFailure })
+    } finally {
+      clearTimeout(timeout)
+      signal?.removeEventListener('abort', cancel)
+    }
   }
 
   static buildUrl(endpointUrl) {
@@ -57,29 +70,41 @@ class PopupsAPI {
     return url
   }
 
-  static async fetchAndParse(url) {
-    const response = await this.fetchPopup(url)
-    if (!response.ok) return null
+  static async fetchAndParse(url, { signal, reportFailure } = {}) {
+    const fail = reason => {
+      if (!signal?.aborted) reportFailure?.(reason)
+      return null
+    }
+    const response = await this.fetchPopup(url, signal)
+    if (signal?.aborted) return null
+    if (!response.ok) return fail(response.status ? `HTTP ${response.status}` : 'network error')
 
     const data = await this.parsePopupResponse(response)
-    if (!data) return null
+    if (signal?.aborted) return null
+    if (!data || typeof data !== 'object') return fail('invalid response')
 
     // The server evaluates the profile half of the display rules and answers
     // `eligible: false` with no markup when this visitor does not qualify. That is a
     // deliberate outcome rather than an error, so it is treated the same as "nothing to
     // render" instead of surfacing as a failure.
-    if (data.eligible === false || !data.html) return null
+    if (data.eligible === false) return null
+    if (typeof data.html !== 'string') return fail('missing markup')
+
+    const html = new DOMParser().parseFromString(data.html, 'text/html').querySelector('article')
+    if (!html) return fail('missing popup article')
+
+    const articleId = html.getAttribute('data-hellotext--popup-id-value')
+    if (reportFailure && (data.eligible !== true || !articleId || data.popup?.id !== articleId)) {
+      return fail('invalid popup identity')
+    }
 
     if (!Hellotext.business.data) {
       Hellotext.business.setData(data.business)
       Hellotext.business.setLocale(data.locale)
     }
 
-    const html = new DOMParser().parseFromString(data.html, 'text/html').querySelector('article')
-    if (!html) return null
-
     return {
-      id: data.popup?.id || html.getAttribute('data-hellotext--popup-id-value') || null,
+      id: data.popup?.id || articleId || null,
       html,
     }
   }
@@ -128,11 +153,12 @@ class PopupsAPI {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
   }
 
-  static async fetchPopup(url) {
+  static async fetchPopup(url, signal) {
     try {
       return await fetch(url, {
         method: 'GET',
         headers: Hellotext.headers,
+        ...(signal && { signal }),
       })
     } catch (_) {
       return { ok: false }

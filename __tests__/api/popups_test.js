@@ -200,7 +200,52 @@ describe('PopupsAPI', () => {
       }),
     })
 
-    const resolved = await PopupsAPI.resolve({ path: '/electrohogar' })
-    expect(resolved).toBeNull()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await expect(PopupsAPI.resolve({ path: '/electrohogar' })).resolves.toBeNull()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([
+    [{ ok: false, status: 503 }, 'HTTP 503'],
+    [{ ok: true, json: async () => { throw new SyntaxError() } }, 'invalid response'],
+    [{
+      ok: true,
+      json: async () => ({
+        eligible: true,
+        popup: { id: 'winner' },
+        html: '<article data-hellotext--popup-id-value="different"></article>',
+      }),
+    }, 'invalid popup identity'],
+  ])('reports resolver failures without including the request URL', async (response, reason) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    global.fetch.mockResolvedValue(response)
+    try {
+      await expect(PopupsAPI.resolve({ path: '/private-path' })).resolves.toBeNull()
+      expect(warn).toHaveBeenCalledWith('Hellotext popup resolution failed:', reason)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('times out an unresponsive resolver', async () => {
+    jest.useFakeTimers()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    global.fetch.mockImplementation((_url, { signal }) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+    }))
+    try {
+      const pending = PopupsAPI.resolve()
+      jest.advanceTimersByTime(10_000)
+      await expect(pending).resolves.toBeNull()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith('Hellotext popup resolution failed:', 'timeout')
+    } finally {
+      warn.mockRestore()
+      jest.useRealTimers()
+    }
   })
 })

@@ -1401,6 +1401,30 @@ describe('when resolving multiple popups', () => {
     localStorage.removeItem('hello_popup_submitted_popup-a')
   })
 
+  it('releases initialization when a new route cancels the pending initial popup', async () => {
+    const path = window.location.href
+    window.history.replaceState({}, '', '/')
+    mockBusinessFetch(defaultBusiness({ popups: [{ id: 'general' }, { id: 'category' }] }))
+    const resolve = jest.spyOn(API.popups, 'resolve').mockImplementation(({ signal }) =>
+      new Promise(complete => signal.addEventListener('abort', () => complete(null), { once: true })),
+    )
+    try {
+      const initialized = Hellotext.initialize('xy76ks')
+      await new Promise(complete => setTimeout(complete, 0))
+      const initialSignal = resolve.mock.calls[0][0].signal
+      window.history.pushState({}, '', '/electrohogar')
+      await initialized
+      expect(initialSignal.aborted).toBe(true)
+      expect(resolve.mock.calls[1][0].signal.aborted).toBe(false)
+      await Hellotext.initialize('xy76ks', { popup: false })
+      expect(resolve.mock.calls[1][0].signal.aborted).toBe(true)
+    } finally {
+      resolve.mockRestore()
+      await Hellotext.initialize('xy76ks', { popup: false })
+      window.history.replaceState({}, '', path)
+    }
+  })
+
   it('replaces the mounted popup on SPA navigation and ignores an out-of-order response', async () => {
     await Hellotext.initialize('xy76ks', { popup: false })
     const originalPath = window.location.href
