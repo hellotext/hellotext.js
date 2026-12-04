@@ -228,6 +228,11 @@ export default class extends Controller {
       })
     }
 
+    if (this.element.hasAttribute('data-hellotext-popup-managed-navigation')) {
+      window.addEventListener('hellotext:popup-history-change', this.onNavigation)
+      return
+    }
+
     const originalPushState = window.history.pushState
     const originalReplaceState = window.history.replaceState
     let navigationActive = true
@@ -291,6 +296,7 @@ export default class extends Controller {
       window.removeEventListener('hashchange', this.onNavigation)
       window.removeEventListener('turbo:load', this.onNavigation)
       window.removeEventListener('turbo:render', this.onNavigation)
+      window.removeEventListener('hellotext:popup-history-change', this.onNavigation)
       this.onNavigation = undefined
     }
     if (this.navigationTimer) {

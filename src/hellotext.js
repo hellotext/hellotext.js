@@ -58,6 +58,8 @@ class Hellotext {
    */
   static async initialize(business, config = {}) {
     const initializationVersion = ++this.initializationVersion
+    this.stopPopupRouteWatcher?.()
+    this.stopPopupRouteWatcher = null
     this.popup?.unmount?.()
     this.popup = undefined
 
@@ -94,9 +96,6 @@ class Hellotext {
         this.alert = new Alert(businessData.alert, businessContext, this.push)
       }
     }
-
-    this.stopPopupRouteWatcher?.()
-    this.stopPopupRouteWatcher = null
 
     // A popup opened by a short link replaces the dashboard and local popup id,
     // but `popup: false` still keeps this installation free of popups.
@@ -153,7 +152,7 @@ class Hellotext {
 
     const pendingPopupIds = configuredPopupIds.filter(id => !Popup.finished(id))
     const shouldResolveOnServer =
-      popupConfig !== false && !explicitPopupId && pendingPopupIds.length > 1
+      popupConfig !== false && !explicitPopupId && configuredPopupIds.length > 1
     const singlePopupId = explicitPopupId || pendingPopupIds[0] || null
 
     if (
@@ -171,9 +170,8 @@ class Hellotext {
       // the next page load skips the popup and the alert can show there.
       const alert = this.alert
       let popupOpened = false
-      alert?.suspend()
-
-      const shouldMount = () => {
+      let generation = 0
+      const initialized = () => {
         return (
           this.business === businessContext && this.initializationVersion === initializationVersion
         )
@@ -191,30 +189,41 @@ class Hellotext {
       }
 
       const loadPopup = () => {
+        const request = ++generation
+        const shouldMount = () => initialized() && generation === request
+        this.popup?.unmount?.()
+        this.popup = undefined
+        if (popupOpened) alert?.dispose()
+        else alert?.suspend()
+
+        const onCurrentActivity = active => {
+          if (shouldMount()) onActivity(active)
+        }
+
         const loader = shouldResolveOnServer
           ? Popup.resolve({
               path: this.currentPopupPath(),
               finishedIds: configuredPopupIds.filter(id => Popup.finished(id)),
               container: resolvedPopupConfig.container,
               shouldMount,
-              onActivity,
+              onActivity: onCurrentActivity,
             })
           : Popup.load(singlePopupId, {
               container: resolvedPopupConfig.container,
               linked: Boolean(linkedPopupId),
               shouldMount,
-              onActivity,
+              onActivity: onCurrentActivity,
             })
 
         return loader
           .then(popup => {
-            if (!popup.mounted) alert?.resume()
-
             if (shouldMount()) {
+              if (!popup.mounted) alert?.resume()
               this.popup = popup
             }
           })
           .catch(error => {
+            if (!shouldMount()) return
             alert?.resume()
             throw error
           })
@@ -224,9 +233,8 @@ class Hellotext {
 
       if (shouldResolveOnServer && typeof window !== 'undefined') {
         this.watchPopupResolution(() => {
-          if (!shouldMount()) return
-          if (this.popup?.mounted && this.popup?.data?.html?.isConnected) return
-
+          if (!initialized()) return
+          this.recordPageView()
           loadPopup().catch(() => {})
         })
       }
@@ -255,7 +263,7 @@ class Hellotext {
   static currentPopupPath() {
     if (typeof window === 'undefined' || !window.location) return '/'
 
-    return `${window.location.pathname || '/'}${window.location.search || ''}`
+    return this.pageRoute() || '/'
   }
 
   static watchPopupResolution(onRouteChange) {
@@ -288,13 +296,19 @@ class Hellotext {
 
     const patchedPushState = (...args) => {
       const result = originalPushState.apply(window.history, args)
-      checkRoute()
+      if (active) {
+        checkRoute()
+        window.dispatchEvent(new window.Event('hellotext:popup-history-change'))
+      }
       return result
     }
 
     const patchedReplaceState = (...args) => {
       const result = originalReplaceState.apply(window.history, args)
-      checkRoute()
+      if (active) {
+        checkRoute()
+        window.dispatchEvent(new window.Event('hellotext:popup-history-change'))
+      }
       return result
     }
 

@@ -33,12 +33,18 @@ class PopupsAPI {
    */
   static async resolve({ path = '', finishedIds = [] } = {}) {
     const url = this.buildUrl(`${this.endpoint}/resolve`)
+    url.searchParams.append('viewport', this.viewportDevice)
     if (path) url.searchParams.append('path', path)
     finishedIds.forEach(id => {
       if (id) url.searchParams.append('finished_ids[]', id)
     })
 
-    return this.fetchAndParse(url)
+    const result = await this.fetchAndParse(url)
+    if (!result?.id || result.id !== result.html.getAttribute('data-hellotext--popup-id-value')) {
+      return null
+    }
+
+    return result
   }
 
   static buildUrl(endpointUrl) {
@@ -136,7 +142,11 @@ class PopupsAPI {
   static get runtimeDevice() {
     if (Configuration.popup.device !== 'auto') return Configuration.popup.device
 
-    return window.innerWidth <= 767 ? 'mobile' : 'desktop'
+    return this.viewportDevice
+  }
+
+  static get viewportDevice() {
+    return window.innerWidth < 768 ? 'mobile' : 'desktop'
   }
 
   static async parsePopupResponse(response) {

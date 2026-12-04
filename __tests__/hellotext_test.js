@@ -1344,6 +1344,8 @@ describe('when initializing Push', () => {
 })
 
 describe('when resolving multiple popups', () => {
+  beforeAll(() => jest.spyOn(global, 'window', 'get').mockRestore())
+
   it('resolves active popups on the server when multiple popups are pending', async () => {
     const pathSpy = jest.spyOn(Hellotext, 'currentPopupPath').mockReturnValue('/electrohogar')
     localStorage.setItem('hello_popup_submitted_finished-popup', '1')
@@ -1376,7 +1378,7 @@ describe('when resolving multiple popups', () => {
     localStorage.removeItem('hello_popup_submitted_finished-popup')
   })
 
-  it('fetches the single pending popup directly when all other active popups are finished', async () => {
+  it('still resolves by route when only one active popup is unfinished', async () => {
     localStorage.setItem('hello_popup_submitted_popup-a', '1')
 
     mockBusinessFetch(defaultBusiness({
@@ -1384,7 +1386,7 @@ describe('when resolving multiple popups', () => {
       popups: [{ id: 'popup-a' }, { id: 'popup-b' }],
     }))
 
-    const loadSpy = jest.spyOn(Popup, 'load').mockResolvedValue({
+    const resolveSpy = jest.spyOn(Popup, 'resolve').mockResolvedValue({
       id: 'popup-b',
       mounted: true,
       data: { html: document.createElement('article') },
@@ -1394,8 +1396,53 @@ describe('when resolving multiple popups', () => {
 
     await Hellotext.initialize('xy76ks')
 
-    expect(loadSpy).toHaveBeenCalledWith('popup-b', expect.any(Object))
-    loadSpy.mockRestore()
+    expect(resolveSpy).toHaveBeenCalledWith(expect.objectContaining({ finishedIds: ['popup-a'] }))
+    resolveSpy.mockRestore()
     localStorage.removeItem('hello_popup_submitted_popup-a')
+  })
+
+  it('replaces the mounted popup on SPA navigation and ignores an out-of-order response', async () => {
+    await Hellotext.initialize('xy76ks', { popup: false })
+    const originalPath = window.location.href
+    window.history.replaceState({}, '', '/')
+    mockBusinessFetch(defaultBusiness({
+      popup: { id: 'general' },
+      popups: [{ id: 'general' }, { id: 'category' }],
+    }))
+    const requests = []
+    const resolve = jest.spyOn(API.popups, 'resolve').mockImplementation(
+      options => new Promise(complete => requests.push({ ...options, complete })),
+    )
+    const respond = (index, id) => {
+      const html = document.createElement('article')
+      html.id = id
+      requests[index].complete({ id, html })
+    }
+    const tick = () => new Promise(complete => setTimeout(complete, 0))
+
+    try {
+      const init = Hellotext.initialize('xy76ks')
+      await tick()
+      respond(0, 'general')
+      await init
+      expect(document.getElementById('general')).not.toBeNull()
+
+      window.history.pushState({}, '', '/electrohogar')
+      expect(document.getElementById('general')).toBeNull()
+      window.history.pushState({}, '', '/#/ofertas?utm_source=email')
+      window.history.replaceState({}, '', '/#!/ofertas?utm_source=sms')
+      expect(requests.map(({ path }) => path)).toEqual(['/', '/electrohogar', '/#/ofertas'])
+
+      respond(2, 'offers')
+      await tick()
+      respond(1, 'category')
+      await tick()
+      expect(document.getElementById('category')).toBeNull()
+      expect(document.getElementById('offers')).toBe(Hellotext.popup.data.html)
+    } finally {
+      resolve.mockRestore()
+      await Hellotext.initialize('xy76ks', { popup: false })
+      window.history.replaceState({}, '', originalPath)
+    }
   })
 })
