@@ -15,19 +15,47 @@ class PopupsAPI {
    * whatever its display rules say.
    */
   static async get(id, { linked = false } = {}) {
-    const url = new URL(`${this.endpoint}/${id}`)
+    const url = this.buildUrl(`${this.endpoint}/${id}`)
+    if (linked) url.searchParams.append('linked', 'true')
+
+    const result = await this.fetchAndParse(url)
+    return result ? result.html : null
+  }
+
+  /**
+   * Ask the server to select the first eligible popup for the current path,
+   * skipping popups already finished in this browser.
+   *
+   * @param {Object} [options]
+   * @param {String} [options.path]
+   * @param {Array<String>} [options.finishedIds]
+   * @returns {Promise<{ id: String|null, html: Element }|null>}
+   */
+  static async resolve({ path = '', finishedIds = [] } = {}) {
+    const url = this.buildUrl(`${this.endpoint}/resolve`)
+    if (path) url.searchParams.append('path', path)
+    finishedIds.forEach(id => {
+      if (id) url.searchParams.append('finished_ids[]', id)
+    })
+
+    return this.fetchAndParse(url)
+  }
+
+  static buildUrl(endpointUrl) {
+    const url = new URL(endpointUrl)
 
     url.searchParams.append('session', Hellotext.session)
     url.searchParams.append('locale', Locale.toString())
     url.searchParams.append('device', this.runtimeDevice)
-    if (linked) url.searchParams.append('linked', 'true')
 
+    return url
+  }
+
+  static async fetchAndParse(url) {
     const response = await this.fetchPopup(url)
-
     if (!response.ok) return null
 
     const data = await this.parsePopupResponse(response)
-
     if (!data) return null
 
     // The server evaluates the profile half of the display rules and answers
@@ -41,7 +69,13 @@ class PopupsAPI {
       Hellotext.business.setLocale(data.locale)
     }
 
-    return new DOMParser().parseFromString(data.html, 'text/html').querySelector('article')
+    const html = new DOMParser().parseFromString(data.html, 'text/html').querySelector('article')
+    if (!html) return null
+
+    return {
+      id: data.popup?.id || html.getAttribute('data-hellotext--popup-id-value') || null,
+      html,
+    }
   }
 
   static async submit(id, data, idempotencyKey = this.idempotencyKey()) {

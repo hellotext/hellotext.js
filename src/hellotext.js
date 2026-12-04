@@ -95,6 +95,9 @@ class Hellotext {
       }
     }
 
+    this.stopPopupRouteWatcher?.()
+    this.stopPopupRouteWatcher = null
+
     // A popup opened by a short link replaces the dashboard and local popup id,
     // but `popup: false` still keeps this installation free of popups.
     const popupConfig =
@@ -104,6 +107,8 @@ class Hellotext {
             (businessData && businessData.popup) || {},
             linkedPopupId ? { ...config.popup, id: linkedPopupId } : config.popup || {},
           )
+    const configuredPopupIds = this.configuredPopupIds(businessData)
+    const explicitPopupId = linkedPopupId || (config.popup && config.popup.id) || null
 
     const webchatConfig =
       config.webchat === false
@@ -146,10 +151,18 @@ class Hellotext {
       )
     }
 
-    // A popup this browser already sent or closed is not shown again. A short link still
-    // opens it, because the visitor asked for it.
-    if (popupConfig && popupConfig.id && (linkedPopupId || !Popup.finished(popupConfig.id))) {
+    const pendingPopupIds = configuredPopupIds.filter(id => !Popup.finished(id))
+    const shouldResolveOnServer =
+      popupConfig !== false && !explicitPopupId && pendingPopupIds.length > 1
+    const singlePopupId = explicitPopupId || pendingPopupIds[0] || null
+
+    if (
+      popupConfig !== false &&
+      (shouldResolveOnServer ||
+        (singlePopupId && (linkedPopupId || !Popup.finished(singlePopupId))))
+    ) {
       const resolvedPopupConfig = { container: 'body', device: 'auto', ...popupConfig }
+      if (singlePopupId && !shouldResolveOnServer) resolvedPopupConfig.id = singlePopupId
       Configuration.popup.assign(resolvedPopupConfig)
 
       // The Smart Alert waits for the popup, so the two never ask for Push at the same time.
@@ -160,42 +173,63 @@ class Hellotext {
       let popupOpened = false
       alert?.suspend()
 
-      widgetLoads.push(
-        Popup.load(resolvedPopupConfig.id, {
-          container: resolvedPopupConfig.container,
-          linked: Boolean(linkedPopupId),
-          shouldMount: () => {
-            return (
-              this.business === businessContext &&
-              this.initializationVersion === initializationVersion
-            )
-          },
-          onActivity: active => {
-            if (active) {
-              popupOpened = true
-              alert?.suspend()
-            } else if (popupOpened) {
-              alert?.dispose()
-            } else {
-              alert?.resume()
-            }
-          },
-        })
+      const shouldMount = () => {
+        return (
+          this.business === businessContext && this.initializationVersion === initializationVersion
+        )
+      }
+
+      const onActivity = active => {
+        if (active) {
+          popupOpened = true
+          alert?.suspend()
+        } else if (popupOpened) {
+          alert?.dispose()
+        } else {
+          alert?.resume()
+        }
+      }
+
+      const loadPopup = () => {
+        const loader = shouldResolveOnServer
+          ? Popup.resolve({
+              path: this.currentPopupPath(),
+              finishedIds: configuredPopupIds.filter(id => Popup.finished(id)),
+              container: resolvedPopupConfig.container,
+              shouldMount,
+              onActivity,
+            })
+          : Popup.load(singlePopupId, {
+              container: resolvedPopupConfig.container,
+              linked: Boolean(linkedPopupId),
+              shouldMount,
+              onActivity,
+            })
+
+        return loader
           .then(popup => {
             if (!popup.mounted) alert?.resume()
 
-            if (
-              this.business === businessContext &&
-              this.initializationVersion === initializationVersion
-            ) {
+            if (shouldMount()) {
               this.popup = popup
             }
           })
           .catch(error => {
             alert?.resume()
             throw error
-          }),
-      )
+          })
+      }
+
+      widgetLoads.push(loadPopup())
+
+      if (shouldResolveOnServer && typeof window !== 'undefined') {
+        this.watchPopupResolution(() => {
+          if (!shouldMount()) return
+          if (this.popup?.mounted && this.popup?.data?.html?.isConnected) return
+
+          loadPopup().catch(() => {})
+        })
+      }
     }
 
     await Promise.all(widgetLoads)
@@ -204,6 +238,78 @@ class Hellotext {
 
     if (typeof MutationObserver !== 'undefined') {
       this.forms.collectExistingFormsOnPage()
+    }
+  }
+
+  static configuredPopupIds(businessData) {
+    const entries =
+      businessData && Array.isArray(businessData.popups) && businessData.popups.length > 0
+        ? businessData.popups
+        : businessData && businessData.popup
+        ? [businessData.popup]
+        : []
+
+    return [...new Set(entries.map(entry => entry && entry.id).filter(Boolean))]
+  }
+
+  static currentPopupPath() {
+    if (typeof window === 'undefined' || !window.location) return '/'
+
+    return `${window.location.pathname || '/'}${window.location.search || ''}`
+  }
+
+  static watchPopupResolution(onRouteChange) {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.addEventListener !== 'function' ||
+      !window.history
+    ) {
+      return
+    }
+
+    let active = true
+    let lastPath = this.currentPopupPath()
+
+    const checkRoute = () => {
+      if (!active) return
+
+      const nextPath = this.currentPopupPath()
+      if (nextPath === lastPath) return
+
+      lastPath = nextPath
+      onRouteChange()
+    }
+
+    const events = ['popstate', 'hashchange', 'turbo:load', 'turbo:render']
+    events.forEach(event => window.addEventListener(event, checkRoute))
+
+    const originalPushState = window.history.pushState
+    const originalReplaceState = window.history.replaceState
+
+    const patchedPushState = (...args) => {
+      const result = originalPushState.apply(window.history, args)
+      checkRoute()
+      return result
+    }
+
+    const patchedReplaceState = (...args) => {
+      const result = originalReplaceState.apply(window.history, args)
+      checkRoute()
+      return result
+    }
+
+    window.history.pushState = patchedPushState
+    window.history.replaceState = patchedReplaceState
+
+    this.stopPopupRouteWatcher = () => {
+      active = false
+      events.forEach(event => window.removeEventListener(event, checkRoute))
+      if (window.history.pushState === patchedPushState) {
+        window.history.pushState = originalPushState
+      }
+      if (window.history.replaceState === patchedReplaceState) {
+        window.history.replaceState = originalReplaceState
+      }
     }
   }
 

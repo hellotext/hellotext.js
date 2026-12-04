@@ -165,4 +165,42 @@ describe('PopupsAPI', () => {
     })
     expect(response.succeeded).toBe(true)
   })
+
+  it('resolves the active popup for a path while skipping finished ids', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        eligible: true,
+        popup: { id: 'general-popup' },
+        html: '<article data-controller="hellotext--popup" data-hellotext--popup-id-value="general-popup"></article>',
+        business: { id: 'xy76ks' },
+        locale: 'en',
+      }),
+    })
+
+    const resolved = await PopupsAPI.resolve({
+      path: '/electrohogar',
+      finishedIds: ['telefonia-popup'],
+    })
+
+    const requestedUrl = new URL(global.fetch.mock.calls[0][0])
+    expect(requestedUrl.pathname).toBe('/v1/public/popups/resolve')
+    expect(requestedUrl.searchParams.get('path')).toBe('/electrohogar')
+    expect(requestedUrl.searchParams.getAll('finished_ids[]')).toEqual(['telefonia-popup'])
+    expect(resolved.id).toBe('general-popup')
+    expect(resolved.html.getAttribute('data-hellotext--popup-id-value')).toBe('general-popup')
+  })
+
+  it('returns null from resolve when no popup is eligible', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        eligible: false,
+        locale: 'en',
+      }),
+    })
+
+    const resolved = await PopupsAPI.resolve({ path: '/electrohogar' })
+    expect(resolved).toBeNull()
+  })
 })

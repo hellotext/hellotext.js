@@ -1342,3 +1342,60 @@ describe('when initializing Push', () => {
     expect(Hellotext.push).toBeNull()
   })
 })
+
+describe('when resolving multiple popups', () => {
+  it('resolves active popups on the server when multiple popups are pending', async () => {
+    const pathSpy = jest.spyOn(Hellotext, 'currentPopupPath').mockReturnValue('/electrohogar')
+    localStorage.setItem('hello_popup_submitted_finished-popup', '1')
+
+    mockBusinessFetch(defaultBusiness({
+      popup: { id: 'finished-popup' },
+      popups: [{ id: 'finished-popup' }, { id: 'popup-a' }, { id: 'popup-b' }],
+    }))
+
+    const resolveSpy = jest.spyOn(Popup, 'resolve').mockResolvedValue({
+      id: 'popup-b',
+      mounted: true,
+      data: { html: document.createElement('article') },
+      rendered: Promise.resolve(true),
+      unmount: jest.fn(),
+    })
+
+    await Hellotext.initialize('xy76ks')
+
+    expect(resolveSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: '/electrohogar',
+        finishedIds: ['finished-popup'],
+      }),
+    )
+    expect(Hellotext.popup.id).toBe('popup-b')
+
+    resolveSpy.mockRestore()
+    pathSpy.mockRestore()
+    localStorage.removeItem('hello_popup_submitted_finished-popup')
+  })
+
+  it('fetches the single pending popup directly when all other active popups are finished', async () => {
+    localStorage.setItem('hello_popup_submitted_popup-a', '1')
+
+    mockBusinessFetch(defaultBusiness({
+      popup: { id: 'popup-a' },
+      popups: [{ id: 'popup-a' }, { id: 'popup-b' }],
+    }))
+
+    const loadSpy = jest.spyOn(Popup, 'load').mockResolvedValue({
+      id: 'popup-b',
+      mounted: true,
+      data: { html: document.createElement('article') },
+      rendered: Promise.resolve(true),
+      unmount: jest.fn(),
+    })
+
+    await Hellotext.initialize('xy76ks')
+
+    expect(loadSpy).toHaveBeenCalledWith('popup-b', expect.any(Object))
+    loadSpy.mockRestore()
+    localStorage.removeItem('hello_popup_submitted_popup-a')
+  })
+})
