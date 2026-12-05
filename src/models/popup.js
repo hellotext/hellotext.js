@@ -156,7 +156,6 @@ class Popup {
       options,
     )
 
-    popup.data.html?.setAttribute('data-hellotext-popup-managed-navigation', '')
     popup.rendered = popup.render()
 
     return popup

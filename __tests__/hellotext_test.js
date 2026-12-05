@@ -1,7 +1,7 @@
 import Hellotext from "../src/hellotext";
 import API from "../src/api";
 import { Configuration } from "../src/core";
-import { Business, Popup, Push, Session, Webchat, WhatsAppWidget } from "../src/models";
+import { Business, Popup, PopupLoader, Push, Session, VisitCampaign, Webchat, WhatsAppWidget } from "../src/models";
 
 const getCookieValue = name => document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)')?.pop()
 
@@ -1347,7 +1347,7 @@ describe('when resolving multiple popups', () => {
   beforeAll(() => jest.spyOn(global, 'window', 'get').mockRestore())
 
   it('resolves active popups on the server when multiple popups are pending', async () => {
-    const pathSpy = jest.spyOn(Hellotext, 'currentPopupPath').mockReturnValue('/electrohogar')
+    const pathSpy = jest.spyOn(PopupLoader, 'currentPath').mockReturnValue('/electrohogar')
     localStorage.setItem('hello_popup_submitted_finished-popup', '1')
 
     mockBusinessFetch(defaultBusiness({
@@ -1456,7 +1456,7 @@ describe('when resolving multiple popups', () => {
       window.history.pushState({}, '', '/#/ofertas?utm_source=email')
       window.history.replaceState({}, '', '/#!/ofertas?utm_source=sms')
       expect(requests.map(({ path }) => path)).toEqual(['/', '/electrohogar', '/#/ofertas'])
-      expect(Hellotext.visitCampaign).toEqual({ source: 'sms' })
+      expect(VisitCampaign.remembered).toEqual({ source: 'sms' })
 
       respond(2, 'offers')
       await tick()
