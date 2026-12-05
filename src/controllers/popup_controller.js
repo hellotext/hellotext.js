@@ -5,7 +5,8 @@ import { setSanitizedButtonContent } from '../core/sanitize_html'
 import Hellotext from '../hellotext'
 import { Popup } from '../models/popup'
 import { PopupDisplayRules } from '../models/popup_display_rules'
-import { UTM } from '../models/utm'
+import { RouteWatcher } from '../models/route_watcher'
+import { VisitCampaign } from '../models/visit_campaign'
 
 // Caps the wait for a stalled worker or identity request so the popup always continues.
 const PUSH_SUBSCRIPTION_TIMEOUT = 15000
@@ -204,20 +205,15 @@ export default class extends Controller {
 
   /**
    * Merchant sites can be SPAs. Re-check client-side page/session rules whenever their
-   * route changes, including History API navigation which does not emit a browser event.
-   * The wrapper is restored only when it is still ours, so a later integration is never
-   * overwritten during cleanup.
+   * route changes, including History API navigation, which emits no browser event. The
+   * shared RouteWatcher owns the History API wrapper, so a popup swapped on navigation
+   * never leaves one behind.
    */
   watchNavigation() {
-    if (this.onNavigation) return
+    if (this.stopRouteWatch) return
 
     this.lastRoute = this.pageRoute()
-    this.onNavigation = () => this.scheduleNavigationEvaluation()
-
-    window.addEventListener('popstate', this.onNavigation)
-    window.addEventListener('hashchange', this.onNavigation)
-    window.addEventListener('turbo:load', this.onNavigation)
-    window.addEventListener('turbo:render', this.onNavigation)
+    this.stopRouteWatch = RouteWatcher.subscribe(() => this.scheduleNavigationEvaluation())
 
     if (this.rules.needsTitle && document.head) {
       this.titleObserver = new MutationObserver(() => this.scheduleNavigationEvaluation())
@@ -227,30 +223,6 @@ export default class extends Controller {
         subtree: true,
       })
     }
-
-    const originalPushState = window.history.pushState
-    const originalReplaceState = window.history.replaceState
-    let navigationActive = true
-
-    this.originalPushState = originalPushState
-    this.originalReplaceState = originalReplaceState
-    this.stopNavigationWrapper = () => {
-      navigationActive = false
-    }
-    this.patchedPushState = (...args) => {
-      const result = originalPushState.apply(window.history, args)
-
-      if (navigationActive) this.scheduleNavigationEvaluation()
-      return result
-    }
-    this.patchedReplaceState = (...args) => {
-      const result = originalReplaceState.apply(window.history, args)
-
-      if (navigationActive) this.scheduleNavigationEvaluation()
-      return result
-    }
-    window.history.pushState = this.patchedPushState
-    window.history.replaceState = this.patchedReplaceState
   }
 
   // Every navigation re-checks the rules, because a query string or title can change while the
@@ -281,33 +253,15 @@ export default class extends Controller {
   }
 
   stopWatchingNavigation() {
-    this.stopNavigationWrapper?.()
-    this.stopNavigationWrapper = undefined
+    this.stopRouteWatch?.()
+    this.stopRouteWatch = undefined
     this.titleObserver?.disconnect()
     this.titleObserver = undefined
 
-    if (this.onNavigation) {
-      window.removeEventListener('popstate', this.onNavigation)
-      window.removeEventListener('hashchange', this.onNavigation)
-      window.removeEventListener('turbo:load', this.onNavigation)
-      window.removeEventListener('turbo:render', this.onNavigation)
-      this.onNavigation = undefined
-    }
     if (this.navigationTimer) {
       clearTimeout(this.navigationTimer)
       this.navigationTimer = undefined
     }
-    if (window.history.pushState === this.patchedPushState) {
-      window.history.pushState = this.originalPushState
-    }
-    if (window.history.replaceState === this.patchedReplaceState) {
-      window.history.replaceState = this.originalReplaceState
-    }
-
-    this.patchedPushState = undefined
-    this.patchedReplaceState = undefined
-    this.originalPushState = undefined
-    this.originalReplaceState = undefined
   }
 
   /**
@@ -862,15 +816,10 @@ export default class extends Controller {
       path: window.location.pathname,
       hash: window.location.hash,
       title: document.title,
-      referrer: document.referrer || undefined,
       scrollDepth: this.scrollDepth(),
       timeOnPage: Math.floor((Date.now() - this.connectedAt) / 1000),
-      pageViews: Hellotext.pageViews,
-      language: this.browserLanguage(),
-      visitorType: Hellotext.visitorType,
-      browser: this.browserName(),
-      utm: this.currentUtmParams(),
       activities: Hellotext.activities,
+      ...PopupDisplayRules.pageSignals(),
     }
   }
 
@@ -889,67 +838,7 @@ export default class extends Controller {
    * rule never pairs the source of one campaign with the name of another.
    */
   currentUtmParams() {
-    const hashSearch = window.location.hash.match(/^#!?\/[^?]*\?(.*)$/)?.[1]
-    const hashCampaign = this.popupUtmParams(UTM.paramsFrom(hashSearch))
-    const queryCampaign = this.popupUtmParams(UTM.paramsFrom(window.location.search))
-    const current = Object.keys(queryCampaign).length > 0 ? queryCampaign : hashCampaign
-
-    if (Object.keys(current).length > 0) {
-      Hellotext.rememberVisitCampaign(current)
-      return current
-    }
-
-    return this.popupUtmParams(Hellotext.visitCampaign)
-  }
-
-  // Only the three parameters Rules can target, without the blanks. Capitalization and `+`
-  // are left alone here and settled when the values are compared, so the campaign a rule
-  // holds reads the way the merchant wrote it.
-  popupUtmParams(params) {
-    return Object.fromEntries(
-      Object.entries(params || {}).flatMap(([key, value]) => {
-        if (!['source', 'medium', 'campaign'].includes(key) || typeof value !== 'string') return []
-
-        return value.trim() === '' ? [] : [[key, value.trim()]]
-      }),
-    )
-  }
-
-  /**
-   * Names the browser, or nothing when it is not one of the four the catalog offers.
-   *
-   * User-Agent Client Hints answer this without parsing when they exist. Where they do not
-   * — Safari and Firefox — the user agent string is the only source, and its order matters:
-   * Edge claims to be Chrome, and Chrome claims to be Safari. Testing from the most
-   * specific claim to the least is what keeps each from answering for the others.
-   *
-   * An unrecognised browser reports nothing rather than a guess, so `is` never matches on a
-   * mistake and `is not` never excludes on one.
-   */
-  browserName() {
-    const brands = window.navigator.userAgentData?.brands
-    if (Array.isArray(brands)) {
-      const brand = brands.map(({ brand }) => brand?.toLowerCase() || '')
-      if (brand.some(name => name.includes('edge'))) return 'edge'
-      if (brand.some(name => name.includes('opera') || name.includes('samsung'))) return undefined
-      if (brand.some(name => name.includes('chrome'))) return 'chrome'
-    }
-
-    const agent = window.navigator.userAgent?.toLowerCase() || ''
-    if (/edg([ea]|ios)?\//.test(agent)) return 'edge'
-    if (agent.includes('opr/') || agent.includes('opera/') || agent.includes('samsungbrowser/'))
-      return undefined
-    if (agent.includes('firefox/') || agent.includes('fxios/')) return 'firefox'
-    if (agent.includes('chrome/') || agent.includes('crios/')) return 'chrome'
-    if (agent.includes('safari/')) return 'safari'
-
-    return undefined
-  }
-
-  browserLanguage() {
-    const language = window.navigator.languages?.[0] || window.navigator.language
-
-    return language?.split('-')[0]?.toLowerCase()
+    return VisitCampaign.current()
   }
 
   /**

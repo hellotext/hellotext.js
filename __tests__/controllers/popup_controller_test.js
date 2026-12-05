@@ -7,6 +7,8 @@ import PopupsAPI from '../../src/api/popups'
 import Hellotext from '../../src/hellotext'
 import { Cookies } from '../../src/models/cookies'
 import { Popup } from '../../src/models/popup'
+import { PopupDisplayRules } from '../../src/models/popup_display_rules'
+import { VisitCampaign } from '../../src/models/visit_campaign'
 
 describe('PopupController', () => {
   let controller
@@ -170,14 +172,14 @@ describe('PopupController', () => {
       originalPage = Hellotext.page
       // Set, and expected to stay unread: this is the attribution the browser persisted.
       Hellotext.page = { utmParams: { source: 'google', medium: 'cpc' } }
-      Hellotext.visitCampaign = {}
+      VisitCampaign.remembered = {}
       window.sessionStorage.clear()
     })
 
     afterEach(() => {
       controller?.disconnect()
       Hellotext.page = originalPage
-      Hellotext.visitCampaign = {}
+      VisitCampaign.remembered = {}
       window.history.replaceState({}, '', '/')
     })
 
@@ -222,7 +224,7 @@ describe('PopupController', () => {
     })
 
     it('keeps the campaign this visit arrived with once the URL drops it', () => {
-      Hellotext.rememberVisitCampaign({ campaign: 'spring' })
+      VisitCampaign.remember({ campaign: 'spring' })
       window.history.replaceState({}, '', '/products/42')
 
       const { element } = connectWith(utmRule('session.utm_campaign', 'spring'))
@@ -242,7 +244,7 @@ describe('PopupController', () => {
     })
 
     it('lets the URL replace the remembered campaign rather than merge with it', () => {
-      Hellotext.rememberVisitCampaign({ source: 'google', medium: 'cpc' })
+      VisitCampaign.remember({ source: 'google', medium: 'cpc' })
       window.history.replaceState({}, '', '/landing?utm_campaign=spring')
 
       const { element } = connectWith(utmRule('session.utm_source', 'google'))
@@ -252,7 +254,7 @@ describe('PopupController', () => {
     })
 
     it('ignores parameters that name no campaign', () => {
-      Hellotext.rememberVisitCampaign({ source: 'google', medium: 'cpc' })
+      VisitCampaign.remember({ source: 'google', medium: 'cpc' })
       window.history.replaceState({}, '', '/landing?utm_term=shoes')
 
       const { element } = connectWith(utmRule('session.utm_source', 'google'))
@@ -261,7 +263,7 @@ describe('PopupController', () => {
     })
 
     it('falls back when UTM values are blank and reads campaign parameters from a hash route', () => {
-      Hellotext.rememberVisitCampaign({ source: 'Google', medium: 'CPC' })
+      VisitCampaign.remember({ source: 'Google', medium: 'CPC' })
       window.history.replaceState({}, '', '/landing?utm_campaign=%20')
 
       const { element } = connectWith(utmRule('session.utm_source', 'google'))
@@ -321,7 +323,7 @@ describe('PopupController', () => {
       window.history.pushState({}, '', '/sale?utm_campaign=b')
       await flushTimers()
 
-      expect(Hellotext.visitCampaign).toEqual({ campaign: 'b' })
+      expect(VisitCampaign.remembered).toEqual({ campaign: 'b' })
     })
   })
 
@@ -333,7 +335,7 @@ describe('PopupController', () => {
       jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(userAgent)
       buildController()
 
-      expect(controller.browserName()).toBeUndefined()
+      expect(PopupDisplayRules.browserName()).toBeUndefined()
     })
   })
 
