@@ -1353,6 +1353,7 @@ describe('when resolving multiple popups', () => {
     mockBusinessFetch(defaultBusiness({
       popup: { id: 'finished-popup' },
       popups: [{ id: 'finished-popup' }, { id: 'popup-a' }, { id: 'popup-b' }],
+      popup_signals: ['utm_campaign'],
     }))
 
     const resolveSpy = jest.spyOn(Popup, 'resolve').mockResolvedValue({
@@ -1369,6 +1370,7 @@ describe('when resolving multiple popups', () => {
       expect.objectContaining({
         path: '/electrohogar',
         finishedIds: ['finished-popup'],
+        signalNames: ['utm_campaign'],
       }),
     )
     expect(Hellotext.popup.id).toBe('popup-b')

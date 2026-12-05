@@ -47,6 +47,7 @@ class PopupLoader {
   constructor({ config, businessData, explicitId, linked, alert, isCurrent, onPopup, onPageView }) {
     this.config = config
     this.configuredIds = PopupLoader.configuredIds(businessData)
+    this.signalNames = Array.isArray(businessData?.popup_signals) ? businessData.popup_signals : []
     this.explicitId = explicitId || null
     this.linked = Boolean(linked)
     this.alert = alert
@@ -114,6 +115,7 @@ class PopupLoader {
       loader = Popup.resolve({
         signal: this.resolution.signal,
         path: PopupLoader.currentPath(),
+        signalNames: this.signalNames,
         signals: PopupDisplayRules.pageSignals(),
         finishedIds: this.configuredIds.filter(id => Popup.finished(id)),
         container: this.container,

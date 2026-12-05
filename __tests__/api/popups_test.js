@@ -180,6 +180,7 @@ describe('PopupsAPI', () => {
 
     const resolved = await PopupsAPI.resolve({
       path: '/electrohogar',
+      signalNames: ['referrer', 'page_views', 'language', 'visitor_type', 'browser', 'utm_campaign'],
       signals: {
         referrer: 'https://www.google.com/',
         pageViews: 3,
@@ -207,8 +208,9 @@ describe('PopupsAPI', () => {
       visitor_type: 'returning',
       utm_campaign: 'cyber-monday',
     })
-    // A signal the browser does not have is left out, so the server reads it as missing.
-    expect(requestedUrl.searchParams.has('browser')).toBe(false)
+    // A requested signal the browser does not have goes empty, so the server reads it as
+    // missing. One no rule reads is left out, so it cannot split the cached resolution.
+    expect(requestedUrl.searchParams.get('browser')).toBe('')
     expect(requestedUrl.searchParams.has('utm_source')).toBe(false)
     expect(resolved.id).toBe('general-popup')
     expect(resolved.html.getAttribute('data-hellotext--popup-id-value')).toBe('general-popup')

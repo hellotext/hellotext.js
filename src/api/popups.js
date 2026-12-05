@@ -28,16 +28,17 @@ class PopupsAPI {
    *
    * @param {Object} [options]
    * @param {String} [options.path]
+   * @param {Array<String>} [options.signalNames] - The business's `popup_signals`.
    * @param {Object} [options.signals] - PopupDisplayRules.pageSignals(), so the server can
    *   decide campaign, referrer and visit rules instead of leaving them to the browser.
    * @param {Array<String>} [options.finishedIds]
    * @returns {Promise<{ id: String|null, html: Element }|null>}
    */
-  static async resolve({ path = '', signals = {}, finishedIds = [], signal } = {}) {
+  static async resolve({ path = '', signalNames = [], signals = {}, finishedIds = [], signal } = {}) {
     const url = this.buildUrl(`${this.endpoint}/resolve`)
     url.searchParams.append('viewport', this.viewportDevice)
     if (path) url.searchParams.append('path', path)
-    this.appendPageSignals(url, signals)
+    this.appendPageSignals(url, signalNames, signals)
     finishedIds.forEach(id => {
       if (id) url.searchParams.append('finished_ids[]', id)
     })
@@ -63,10 +64,12 @@ class PopupsAPI {
     }
   }
 
-  // A signal the browser does not have is left out, and the server reads it as missing,
-  // exactly as the browser's own evaluation does.
-  static appendPageSignals(url, { referrer, pageViews, language, visitorType, browser, utm = {} }) {
-    const params = {
+  // Only the signals the installed popups' rules read (the business's `popup_signals`), so
+  // visitors whose other signals differ still share a cached resolution. One the browser does
+  // not have is sent empty, and the server reads it as missing, as the browser's own
+  // evaluation does. One left out entirely stays for the browser to decide.
+  static appendPageSignals(url, names, { referrer, pageViews, language, visitorType, browser, utm = {} }) {
+    const values = {
       referrer,
       page_views: pageViews,
       language,
@@ -77,8 +80,10 @@ class PopupsAPI {
       utm_campaign: utm.campaign,
     }
 
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') url.searchParams.append(key, value)
+    names.forEach(name => {
+      if (Object.prototype.hasOwnProperty.call(values, name)) {
+        url.searchParams.append(name, values[name] ?? '')
+      }
     })
   }
 
