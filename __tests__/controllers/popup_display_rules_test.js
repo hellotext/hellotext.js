@@ -5,6 +5,7 @@
 import PopupController from '../../src/controllers/popup_controller'
 import Hellotext from '../../src/hellotext'
 import { Popup } from '../../src/models/popup'
+import { VisitCampaign } from '../../src/models/visit_campaign'
 
 describe('PopupController display rules', () => {
   let controller
@@ -204,7 +205,7 @@ describe('PopupController display rules', () => {
     const utmRules = (...conditions) => [lane(...conditions)]
 
     beforeEach(() => {
-      Hellotext.visitCampaign = {}
+      VisitCampaign.remembered = {}
       Hellotext.visitSignalsLoaded = true
     })
 
@@ -293,7 +294,7 @@ describe('PopupController display rules', () => {
     buildController()
     Hellotext.pageViews = 4
     Hellotext.visitorType = 'returning'
-    Hellotext.visitCampaign = { source: 'instagram', medium: 'social' }
+    VisitCampaign.remembered = { source: 'instagram', medium: 'social' }
     Object.defineProperty(window.navigator, 'languages', {
       value: ['es-VE'],
       configurable: true,
@@ -342,13 +343,14 @@ describe('PopupController display rules', () => {
       jest.useFakeTimers()
       window.history.replaceState({}, '', from)
       const recordPageView = jest.spyOn(Hellotext, 'recordPageView')
+      const browserReplaceState = window.history.replaceState
       const { element } = buildController({ lanes: [lane(['session.utm_campaign', 'is', 'b'])] })
 
       controller.connect()
       expect(element.hidden).toBe(true)
 
       // The browser moves the URL itself on these events, without a History API call.
-      controller.originalReplaceState.call(window.history, {}, '', to)
+      browserReplaceState.call(window.history, {}, '', to)
       window.dispatchEvent(new Event(event))
       jest.runOnlyPendingTimers()
 

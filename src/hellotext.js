@@ -8,20 +8,18 @@ import {
   FormCollection,
   Page,
   Popup,
+  PopupLoader,
   Push,
   Query,
   Session,
   User,
   UTM,
+  VisitCampaign,
   Webchat,
   WhatsAppWidget,
 } from './models'
 
 import { NotInitializedError } from './errors'
-
-// The campaign parameters display rules can target. `utm_term` and `utm_content` are not
-// among them, so a link carrying only those does not stand for a campaign here.
-const CAMPAIGN_RULE_KEYS = ['source', 'medium', 'campaign']
 
 const ACTIVITY_RULE_FIELDS = {
   'product.viewed': 'activity.product_viewed',
@@ -35,7 +33,6 @@ class Hellotext {
   static eventEmitter = new Event()
   static activities = new Set()
   static pageViews = 1
-  static visitCampaign = {}
   static visitorType = 'new'
   static visitSignalsLoaded = false
   static lastPageUrl
@@ -45,6 +42,7 @@ class Hellotext {
   static forms
   static business
   static popup
+  static popupLoader
   static webchat
   static whatsapp
   static push
@@ -58,6 +56,8 @@ class Hellotext {
    */
   static async initialize(business, config = {}) {
     const initializationVersion = ++this.initializationVersion
+    this.popupLoader?.stop()
+    this.popupLoader = null
     this.popup?.unmount?.()
     this.popup = undefined
 
@@ -104,6 +104,7 @@ class Hellotext {
             (businessData && businessData.popup) || {},
             linkedPopupId ? { ...config.popup, id: linkedPopupId } : config.popup || {},
           )
+    const explicitPopupId = linkedPopupId || (config.popup && config.popup.id) || null
 
     const webchatConfig =
       config.webchat === false
@@ -146,56 +147,23 @@ class Hellotext {
       )
     }
 
-    // A popup this browser already sent or closed is not shown again. A short link still
-    // opens it, because the visitor asked for it.
-    if (popupConfig && popupConfig.id && (linkedPopupId || !Popup.finished(popupConfig.id))) {
-      const resolvedPopupConfig = { container: 'body', device: 'auto', ...popupConfig }
-      Configuration.popup.assign(resolvedPopupConfig)
+    if (popupConfig !== false) {
+      this.popupLoader = new PopupLoader({
+        config: popupConfig,
+        businessData,
+        explicitId: explicitPopupId,
+        linked: Boolean(linkedPopupId),
+        alert: this.alert,
+        isCurrent: () =>
+          this.business === businessContext && this.initializationVersion === initializationVersion,
+        onPopup: popup => {
+          this.popup = popup
+        },
+        onPageView: () => this.recordPageView(),
+      })
 
-      // The Smart Alert waits for the popup, so the two never ask for Push at the same time.
-      // A popup the visitor never opens releases it. Once the visitor opens the popup, the
-      // alert is done for this page; completing or closing the popup marks it finished, so
-      // the next page load skips the popup and the alert can show there.
-      const alert = this.alert
-      let popupOpened = false
-      alert?.suspend()
-
-      widgetLoads.push(
-        Popup.load(resolvedPopupConfig.id, {
-          container: resolvedPopupConfig.container,
-          linked: Boolean(linkedPopupId),
-          shouldMount: () => {
-            return (
-              this.business === businessContext &&
-              this.initializationVersion === initializationVersion
-            )
-          },
-          onActivity: active => {
-            if (active) {
-              popupOpened = true
-              alert?.suspend()
-            } else if (popupOpened) {
-              alert?.dispose()
-            } else {
-              alert?.resume()
-            }
-          },
-        })
-          .then(popup => {
-            if (!popup.mounted) alert?.resume()
-
-            if (
-              this.business === businessContext &&
-              this.initializationVersion === initializationVersion
-            ) {
-              this.popup = popup
-            }
-          })
-          .catch(error => {
-            alert?.resume()
-            throw error
-          }),
-      )
+      const popupLoad = this.popupLoader.start()
+      if (popupLoad) widgetLoads.push(popupLoad)
     }
 
     await Promise.all(widgetLoads)
@@ -329,7 +297,7 @@ class Hellotext {
       this.lastPageUrl = undefined
       this.lastPageRoute = undefined
       this.activities = new Set(this.readStoredActivities())
-      this.visitCampaign = this.readStoredVisitCampaign()
+      VisitCampaign.load()
       const storedVisitorType = this.readStorage(
         'sessionStorage',
         this.visitStorageKey('visitor-type'),
@@ -360,50 +328,9 @@ class Hellotext {
       )
     }
 
-    this.rememberVisitCampaign(UTM.paramsFrom(window.location.search))
+    VisitCampaign.remember(UTM.paramsFrom(window.location.search))
 
     if (firstInDocument || this.lastPageRoute !== this.pageRoute()) this.recordPageView()
-  }
-
-  /**
-   * Remembers the campaign this visit arrived with, for as long as the tab lives — the same
-   * span as the other visit signals.
-   *
-   * Display rules read it when the URL no longer carries the parameters, which is the common
-   * case: the visitor moves past the landing page, or the site strips them from the URL once
-   * its analytics have read them. Persisted attribution answers a different question and is
-   * left alone: `hello_utm` still records only a complete source and medium pair, and still
-   * outlives the visit.
-   */
-  static rememberVisitCampaign(params) {
-    const campaign = Object.fromEntries(
-      CAMPAIGN_RULE_KEYS.flatMap(key => {
-        const value = typeof params?.[key] === 'string' ? params[key].trim() : ''
-
-        return value === '' ? [] : [[key, value]]
-      }),
-    )
-    if (Object.keys(campaign).length === 0) return
-
-    this.visitCampaign = campaign
-    this.writeStorage('sessionStorage', this.visitStorageKey('campaign'), JSON.stringify(campaign))
-  }
-
-  static readStoredVisitCampaign() {
-    try {
-      const stored = JSON.parse(
-        this.readStorage('sessionStorage', this.visitStorageKey('campaign')) || '{}',
-      )
-      if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return {}
-
-      return Object.fromEntries(
-        Object.entries(stored).filter(
-          ([key, value]) => CAMPAIGN_RULE_KEYS.includes(key) && typeof value === 'string',
-        ),
-      )
-    } catch (_) {
-      return {}
-    }
   }
 
   static recordPageView() {
