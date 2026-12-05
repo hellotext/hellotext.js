@@ -23,18 +23,21 @@ class PopupsAPI {
   }
 
   /**
-   * Ask the server to select the first eligible popup for the current path,
+   * Ask the server to select the first eligible popup for the current page,
    * skipping popups already finished in this browser.
    *
    * @param {Object} [options]
    * @param {String} [options.path]
+   * @param {Object} [options.signals] - PopupDisplayRules.pageSignals(), so the server can
+   *   decide campaign, referrer and visit rules instead of leaving them to the browser.
    * @param {Array<String>} [options.finishedIds]
    * @returns {Promise<{ id: String|null, html: Element }|null>}
    */
-  static async resolve({ path = '', finishedIds = [], signal } = {}) {
+  static async resolve({ path = '', signals = {}, finishedIds = [], signal } = {}) {
     const url = this.buildUrl(`${this.endpoint}/resolve`)
     url.searchParams.append('viewport', this.viewportDevice)
     if (path) url.searchParams.append('path', path)
+    this.appendPageSignals(url, signals)
     finishedIds.forEach(id => {
       if (id) url.searchParams.append('finished_ids[]', id)
     })
@@ -58,6 +61,25 @@ class PopupsAPI {
       clearTimeout(timeout)
       signal?.removeEventListener('abort', cancel)
     }
+  }
+
+  // A signal the browser does not have is left out, and the server reads it as missing,
+  // exactly as the browser's own evaluation does.
+  static appendPageSignals(url, { referrer, pageViews, language, visitorType, browser, utm = {} }) {
+    const params = {
+      referrer,
+      page_views: pageViews,
+      language,
+      visitor_type: visitorType,
+      browser,
+      utm_source: utm.source,
+      utm_medium: utm.medium,
+      utm_campaign: utm.campaign,
+    }
+
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') url.searchParams.append(key, value)
+    })
   }
 
   static buildUrl(endpointUrl) {

@@ -180,6 +180,14 @@ describe('PopupsAPI', () => {
 
     const resolved = await PopupsAPI.resolve({
       path: '/electrohogar',
+      signals: {
+        referrer: 'https://www.google.com/',
+        pageViews: 3,
+        language: 'es',
+        visitorType: 'returning',
+        browser: undefined,
+        utm: { campaign: 'cyber-monday' },
+      },
       finishedIds: ['telefonia-popup'],
     })
 
@@ -187,6 +195,21 @@ describe('PopupsAPI', () => {
     expect(requestedUrl.pathname).toBe('/v1/public/popups/resolve')
     expect(requestedUrl.searchParams.get('path')).toBe('/electrohogar')
     expect(requestedUrl.searchParams.getAll('finished_ids[]')).toEqual(['telefonia-popup'])
+    expect(Object.fromEntries(
+      ['referrer', 'page_views', 'language', 'visitor_type', 'utm_campaign'].map(key => [
+        key,
+        requestedUrl.searchParams.get(key),
+      ]),
+    )).toEqual({
+      referrer: 'https://www.google.com/',
+      page_views: '3',
+      language: 'es',
+      visitor_type: 'returning',
+      utm_campaign: 'cyber-monday',
+    })
+    // A signal the browser does not have is left out, so the server reads it as missing.
+    expect(requestedUrl.searchParams.has('browser')).toBe(false)
+    expect(requestedUrl.searchParams.has('utm_source')).toBe(false)
     expect(resolved.id).toBe('general-popup')
     expect(resolved.html.getAttribute('data-hellotext--popup-id-value')).toBe('general-popup')
   })

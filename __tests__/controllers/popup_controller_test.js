@@ -7,6 +7,7 @@ import PopupsAPI from '../../src/api/popups'
 import Hellotext from '../../src/hellotext'
 import { Cookies } from '../../src/models/cookies'
 import { Popup } from '../../src/models/popup'
+import { PopupDisplayRules } from '../../src/models/popup_display_rules'
 import { VisitCampaign } from '../../src/models/visit_campaign'
 
 describe('PopupController', () => {
@@ -334,7 +335,7 @@ describe('PopupController', () => {
       jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(userAgent)
       buildController()
 
-      expect(controller.browserName()).toBeUndefined()
+      expect(PopupDisplayRules.browserName()).toBeUndefined()
     })
   })
 

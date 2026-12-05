@@ -2,6 +2,7 @@ import { Configuration } from '../core'
 
 import { Page } from './page'
 import { Popup } from './popup'
+import { PopupDisplayRules } from './popup_display_rules'
 import { RouteWatcher } from './route_watcher'
 import { VisitCampaign } from './visit_campaign'
 
@@ -113,6 +114,7 @@ class PopupLoader {
       loader = Popup.resolve({
         signal: this.resolution.signal,
         path: PopupLoader.currentPath(),
+        signals: PopupDisplayRules.pageSignals(),
         finishedIds: this.configuredIds.filter(id => Popup.finished(id)),
         container: this.container,
         shouldMount,
