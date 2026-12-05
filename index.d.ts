@@ -11,6 +11,7 @@ export interface HellotextConfig {
   push?: false | HellotextPushConfig
   session?: string
   autoGenerateSession?: boolean
+  tracking?: boolean
 }
 
 export type HellotextWebchatMode = 'modal' | 'popover'
@@ -83,11 +84,22 @@ export interface HellotextPushConfig {
 export interface HellotextPush {
   readonly ready: Promise<void>
   readonly subscribed: boolean
-  subscribe(): Promise<Response | void>
+  subscribe(options?: {
+    onPermission?: (permission: NotificationPermission) => void
+  }): Promise<Response | void>
   unsubscribe(): Promise<Response | null | void>
 }
 
 export type HellotextAlertSection = 'homepage' | 'product_collection' | 'product_details'
+
+export type HellotextPageSection = HellotextAlertSection
+
+export interface HellotextPage {
+  readonly url: string
+  readonly title: string
+  readonly path: string
+  section: HellotextPageSection | null
+}
 
 export interface HellotextAlertShowOptions {
   force?: boolean
@@ -191,6 +203,7 @@ declare class Hellotext {
   static whatsapp: any
   static push: HellotextPush | null
   static alert: HellotextAlert | null
+  static page: HellotextPage
 }
 
 export declare class User {

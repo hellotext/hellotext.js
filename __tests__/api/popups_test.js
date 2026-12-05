@@ -165,4 +165,112 @@ describe('PopupsAPI', () => {
     })
     expect(response.succeeded).toBe(true)
   })
+
+  it('resolves the active popup for a path while skipping finished ids', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        eligible: true,
+        popup: { id: 'general-popup' },
+        html: '<article data-controller="hellotext--popup" data-hellotext--popup-id-value="general-popup"></article>',
+        business: { id: 'xy76ks' },
+        locale: 'en',
+      }),
+    })
+
+    const resolved = await PopupsAPI.resolve({
+      path: '/electrohogar',
+      signalNames: ['referrer', 'page_views', 'language', 'visitor_type', 'browser', 'utm_campaign'],
+      signals: {
+        referrer: 'https://www.google.com/',
+        pageViews: 3,
+        language: 'es',
+        visitorType: 'returning',
+        browser: undefined,
+        utm: { campaign: 'cyber-monday' },
+      },
+      finishedIds: ['telefonia-popup'],
+    })
+
+    const requestedUrl = new URL(global.fetch.mock.calls[0][0])
+    expect(requestedUrl.pathname).toBe('/v1/public/popups/resolve')
+    expect(requestedUrl.searchParams.get('path')).toBe('/electrohogar')
+    expect(requestedUrl.searchParams.getAll('finished_ids[]')).toEqual(['telefonia-popup'])
+    expect(Object.fromEntries(
+      ['referrer', 'page_views', 'language', 'visitor_type', 'utm_campaign'].map(key => [
+        key,
+        requestedUrl.searchParams.get(key),
+      ]),
+    )).toEqual({
+      referrer: 'https://www.google.com/',
+      page_views: '3',
+      language: 'es',
+      visitor_type: 'returning',
+      utm_campaign: 'cyber-monday',
+    })
+    // A requested signal the browser does not have goes empty, so the server reads it as
+    // missing. One no rule reads is left out, so it cannot split the cached resolution.
+    expect(requestedUrl.searchParams.get('browser')).toBe('')
+    expect(requestedUrl.searchParams.has('utm_source')).toBe(false)
+    expect(resolved.id).toBe('general-popup')
+    expect(resolved.html.getAttribute('data-hellotext--popup-id-value')).toBe('general-popup')
+  })
+
+  it('returns null from resolve when no popup is eligible', async () => {
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        eligible: false,
+        locale: 'en',
+      }),
+    })
+
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await expect(PopupsAPI.resolve({ path: '/electrohogar' })).resolves.toBeNull()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([
+    [{ ok: false, status: 503 }, 'HTTP 503'],
+    [{ ok: true, json: async () => { throw new SyntaxError() } }, 'invalid response'],
+    [{
+      ok: true,
+      json: async () => ({
+        eligible: true,
+        popup: { id: 'winner' },
+        html: '<article data-hellotext--popup-id-value="different"></article>',
+      }),
+    }, 'invalid popup identity'],
+  ])('reports resolver failures without including the request URL', async (response, reason) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    global.fetch.mockResolvedValue(response)
+    try {
+      await expect(PopupsAPI.resolve({ path: '/private-path' })).resolves.toBeNull()
+      expect(warn).toHaveBeenCalledWith('Hellotext popup resolution failed:', reason)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('times out an unresponsive resolver', async () => {
+    jest.useFakeTimers()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    global.fetch.mockImplementation((_url, { signal }) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+    }))
+    try {
+      const pending = PopupsAPI.resolve()
+      jest.advanceTimersByTime(10_000)
+      await expect(pending).resolves.toBeNull()
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith('Hellotext popup resolution failed:', 'timeout')
+    } finally {
+      warn.mockRestore()
+      jest.useRealTimers()
+    }
+  })
 })

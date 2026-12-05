@@ -7,6 +7,8 @@ import PopupsAPI from '../../src/api/popups'
 import Hellotext from '../../src/hellotext'
 import { Cookies } from '../../src/models/cookies'
 import { Popup } from '../../src/models/popup'
+import { PopupDisplayRules } from '../../src/models/popup_display_rules'
+import { VisitCampaign } from '../../src/models/visit_campaign'
 
 describe('PopupController', () => {
   let controller
@@ -131,6 +133,7 @@ describe('PopupController', () => {
     })
     jest.spyOn(PopupsAPI, 'cancel').mockResolvedValue({ failed: false, succeeded: true })
     jest.spyOn(Hellotext.eventEmitter, 'dispatch')
+    jest.spyOn(Hellotext, 'track').mockResolvedValue({ succeeded: true })
   })
 
   afterEach(() => {
@@ -169,14 +172,14 @@ describe('PopupController', () => {
       originalPage = Hellotext.page
       // Set, and expected to stay unread: this is the attribution the browser persisted.
       Hellotext.page = { utmParams: { source: 'google', medium: 'cpc' } }
-      Hellotext.visitCampaign = {}
+      VisitCampaign.remembered = {}
       window.sessionStorage.clear()
     })
 
     afterEach(() => {
       controller?.disconnect()
       Hellotext.page = originalPage
-      Hellotext.visitCampaign = {}
+      VisitCampaign.remembered = {}
       window.history.replaceState({}, '', '/')
     })
 
@@ -221,7 +224,7 @@ describe('PopupController', () => {
     })
 
     it('keeps the campaign this visit arrived with once the URL drops it', () => {
-      Hellotext.rememberVisitCampaign({ campaign: 'spring' })
+      VisitCampaign.remember({ campaign: 'spring' })
       window.history.replaceState({}, '', '/products/42')
 
       const { element } = connectWith(utmRule('session.utm_campaign', 'spring'))
@@ -241,7 +244,7 @@ describe('PopupController', () => {
     })
 
     it('lets the URL replace the remembered campaign rather than merge with it', () => {
-      Hellotext.rememberVisitCampaign({ source: 'google', medium: 'cpc' })
+      VisitCampaign.remember({ source: 'google', medium: 'cpc' })
       window.history.replaceState({}, '', '/landing?utm_campaign=spring')
 
       const { element } = connectWith(utmRule('session.utm_source', 'google'))
@@ -251,7 +254,7 @@ describe('PopupController', () => {
     })
 
     it('ignores parameters that name no campaign', () => {
-      Hellotext.rememberVisitCampaign({ source: 'google', medium: 'cpc' })
+      VisitCampaign.remember({ source: 'google', medium: 'cpc' })
       window.history.replaceState({}, '', '/landing?utm_term=shoes')
 
       const { element } = connectWith(utmRule('session.utm_source', 'google'))
@@ -260,7 +263,7 @@ describe('PopupController', () => {
     })
 
     it('falls back when UTM values are blank and reads campaign parameters from a hash route', () => {
-      Hellotext.rememberVisitCampaign({ source: 'Google', medium: 'CPC' })
+      VisitCampaign.remember({ source: 'Google', medium: 'CPC' })
       window.history.replaceState({}, '', '/landing?utm_campaign=%20')
 
       const { element } = connectWith(utmRule('session.utm_source', 'google'))
@@ -320,7 +323,7 @@ describe('PopupController', () => {
       window.history.pushState({}, '', '/sale?utm_campaign=b')
       await flushTimers()
 
-      expect(Hellotext.visitCampaign).toEqual({ campaign: 'b' })
+      expect(VisitCampaign.remembered).toEqual({ campaign: 'b' })
     })
   })
 
@@ -332,7 +335,7 @@ describe('PopupController', () => {
       jest.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(userAgent)
       buildController()
 
-      expect(controller.browserName()).toBeUndefined()
+      expect(PopupDisplayRules.browserName()).toBeUndefined()
     })
   })
 
@@ -1946,4 +1949,106 @@ describe('PopupController', () => {
     expect(phoneInput.checkValidity()).toBe(false)
   })
 
+  describe('step tracking', () => {
+    const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+    const type = input => input.dispatchEvent(new Event('input', { bubbles: true }))
+    const stepReport = (action, stepId) => [
+      action,
+      { popup_id: 'popup-id', step_id: stepId, tracked_at: expect.any(String) },
+    ]
+
+    beforeEach(() => {
+      jest.spyOn(Hellotext, 'session', 'get').mockReturnValue('session-id')
+    })
+
+    afterEach(() => {
+      controller?.disconnect()
+    })
+
+    it('reports the first step viewed when the dialog opens, not when the bubble shows', async () => {
+      buildController({ hasBubble: true })
+
+      controller.showInitialState()
+      await flush()
+
+      expect(Hellotext.track).not.toHaveBeenCalled()
+
+      controller.open()
+      await flush()
+
+      expect(Hellotext.track).toHaveBeenCalledWith(...stepReport('popup.step_viewed', 'step-one'))
+    })
+
+    it('reports the start of a step on the first input in one of its fields', async () => {
+      const { emailInput } = buildController({ hasBubble: false })
+
+      controller.connect()
+      emailInput.focus()
+      await flush()
+
+      expect(Hellotext.track).not.toHaveBeenCalledWith(...stepReport('popup.step_started', 'step-one'))
+
+      type(emailInput)
+      type(emailInput)
+      await flush()
+
+      expect(
+        Hellotext.track.mock.calls.filter(([action]) => action === 'popup.step_started'),
+      ).toEqual([stepReport('popup.step_started', 'step-one')])
+    })
+
+    it('reports a step completed when the visitor moves on, and never the last step', async () => {
+      const { emailInput, phoneInput } = buildController({ hasBubble: false })
+
+      controller.connect()
+      emailInput.value = 'customer@example.com'
+      await controller.next()
+      await flush()
+
+      expect(Hellotext.track).toHaveBeenCalledWith(...stepReport('popup.step_completed', 'step-one'))
+      expect(Hellotext.track).toHaveBeenCalledWith(...stepReport('popup.step_viewed', 'step-two'))
+
+      phoneInput.value = '+59899123456'
+      await controller.next()
+      await flush()
+
+      expect(PopupsAPI.submit).toHaveBeenCalled()
+      expect(Hellotext.track).not.toHaveBeenCalledWith(...stepReport('popup.step_completed', 'step-two'))
+    })
+
+    it('reports a step once per session and day, and again after a failed report', async () => {
+      jest.useFakeTimers({ doNotFake: ['setTimeout', 'nextTick', 'setImmediate', 'queueMicrotask'] })
+      jest.setSystemTime(new Date(2026, 10, 6, 12))
+      Hellotext.track.mockResolvedValueOnce({ succeeded: false })
+      buildController({ hasBubble: false })
+
+      controller.connect()
+      await flush()
+      controller.showStep(0)
+      await flush()
+      controller.showStep(0)
+      await flush()
+
+      expect(Hellotext.track).toHaveBeenCalledTimes(2)
+
+      jest.setSystemTime(new Date(2026, 10, 7, 12))
+      controller.showStep(0)
+      await flush()
+
+      expect(Hellotext.track).toHaveBeenCalledTimes(3)
+    })
+
+    it('keeps the popup working when the report fails', async () => {
+      Hellotext.track.mockRejectedValue(new Error('offline'))
+      const { stepOne, stepTwo, emailInput } = buildController({ hasBubble: false })
+
+      controller.connect()
+      emailInput.value = 'customer@example.com'
+      await controller.next()
+      await flush()
+
+      expect(stepOne.hidden).toBe(true)
+      expect(stepTwo.hidden).toBe(false)
+    })
+  })
 })

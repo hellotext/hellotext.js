@@ -1,7 +1,7 @@
 import Hellotext from "../src/hellotext";
 import API from "../src/api";
 import { Configuration } from "../src/core";
-import { Business, Popup, Push, Session, Webchat, WhatsAppWidget } from "../src/models";
+import { Business, Popup, PopupLoader, Push, Session, VisitCampaign, Webchat, WhatsAppWidget } from "../src/models";
 
 const getCookieValue = name => document.cookie.match('(^|;)\\s*' + name + '\\s*=\\s*([^;]+)')?.pop()
 
@@ -641,7 +641,7 @@ describe("when the class is initialized successfully", () => {
   describe("when hello_session is present in the query params", () => {
     beforeAll(() => {
       const windowMock = {
-        location: { search: "?hello_session=session" },
+        location: { search: "?hello_session=session", href: "https://example.com/?hello_session=session" },
       }
 
       jest.spyOn(global, 'window', 'get').mockImplementation(() => windowMock)
@@ -668,6 +668,18 @@ describe("when the class is initialized successfully", () => {
         const response = await Hellotext.track("page.viewed")
 
         expect(response.succeeded).toEqual(true)
+      });
+
+      it("sends nothing when the visitor refused tracking", async () => {
+        global.fetch = jest.fn()
+        Configuration.assign({ tracking: false })
+
+        try {
+          await expect(Hellotext.track("page.viewed")).resolves.toBeUndefined()
+          expect(global.fetch).not.toHaveBeenCalled()
+        } finally {
+          Configuration.assign({ tracking: true })
+        }
       });
 
       it("records supported popup activity only after the server accepts it", async () => {
@@ -839,7 +851,7 @@ describe("when the class is initialized successfully", () => {
     const business_id = "xy76ks"
 
     beforeAll(() => {
-      const windowMock = {location: { search: "" },}
+      const windowMock = {location: { search: "", href: "https://example.com/" },}
       jest.spyOn(global, 'window', 'get').mockImplementation(() => windowMock)
     })
 
@@ -979,7 +991,7 @@ describe("when the class is initialized successfully", () => {
 
     beforeAll(() => {
       const windowMock = {
-        location: { search: "?hello_session=test_session" },
+        location: { search: "?hello_session=test_session", href: "https://example.com/?hello_session=test_session" },
       }
 
       jest.spyOn(global, 'window', 'get').mockImplementation(() => windowMock)
@@ -1340,5 +1352,136 @@ describe('when initializing Push', () => {
 
     expect(dispose).toHaveBeenCalledTimes(1)
     expect(Hellotext.push).toBeNull()
+  })
+})
+
+describe('when resolving multiple popups', () => {
+  beforeAll(() => jest.spyOn(global, 'window', 'get').mockRestore())
+
+  it('resolves active popups on the server when multiple popups are pending', async () => {
+    const pathSpy = jest.spyOn(PopupLoader, 'currentPath').mockReturnValue('/electrohogar')
+    localStorage.setItem('hello_popup_submitted_finished-popup', '1')
+
+    mockBusinessFetch(defaultBusiness({
+      popup: { id: 'finished-popup' },
+      popups: [{ id: 'finished-popup' }, { id: 'popup-a' }, { id: 'popup-b' }],
+      popup_signals: ['utm_campaign'],
+    }))
+
+    const resolveSpy = jest.spyOn(Popup, 'resolve').mockResolvedValue({
+      id: 'popup-b',
+      mounted: true,
+      data: { html: document.createElement('article') },
+      rendered: Promise.resolve(true),
+      unmount: jest.fn(),
+    })
+
+    await Hellotext.initialize('xy76ks')
+
+    expect(resolveSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: '/electrohogar',
+        finishedIds: ['finished-popup'],
+        signalNames: ['utm_campaign'],
+      }),
+    )
+    expect(Hellotext.popup.id).toBe('popup-b')
+
+    resolveSpy.mockRestore()
+    pathSpy.mockRestore()
+    localStorage.removeItem('hello_popup_submitted_finished-popup')
+  })
+
+  it('still resolves by route when only one active popup is unfinished', async () => {
+    localStorage.setItem('hello_popup_submitted_popup-a', '1')
+
+    mockBusinessFetch(defaultBusiness({
+      popup: { id: 'popup-a' },
+      popups: [{ id: 'popup-a' }, { id: 'popup-b' }],
+    }))
+
+    const resolveSpy = jest.spyOn(Popup, 'resolve').mockResolvedValue({
+      id: 'popup-b',
+      mounted: true,
+      data: { html: document.createElement('article') },
+      rendered: Promise.resolve(true),
+      unmount: jest.fn(),
+    })
+
+    await Hellotext.initialize('xy76ks')
+
+    expect(resolveSpy).toHaveBeenCalledWith(expect.objectContaining({ finishedIds: ['popup-a'] }))
+    resolveSpy.mockRestore()
+    localStorage.removeItem('hello_popup_submitted_popup-a')
+  })
+
+  it('releases initialization when a new route cancels the pending initial popup', async () => {
+    const path = window.location.href
+    window.history.replaceState({}, '', '/')
+    mockBusinessFetch(defaultBusiness({ popups: [{ id: 'general' }, { id: 'category' }] }))
+    const resolve = jest.spyOn(API.popups, 'resolve').mockImplementation(({ signal }) =>
+      new Promise(complete => signal.addEventListener('abort', () => complete(null), { once: true })),
+    )
+    try {
+      const initialized = Hellotext.initialize('xy76ks')
+      await new Promise(complete => setTimeout(complete, 0))
+      const initialSignal = resolve.mock.calls[0][0].signal
+      window.history.pushState({}, '', '/electrohogar')
+      await initialized
+      expect(initialSignal.aborted).toBe(true)
+      expect(resolve.mock.calls[1][0].signal.aborted).toBe(false)
+      await Hellotext.initialize('xy76ks', { popup: false })
+      expect(resolve.mock.calls[1][0].signal.aborted).toBe(true)
+    } finally {
+      resolve.mockRestore()
+      await Hellotext.initialize('xy76ks', { popup: false })
+      window.history.replaceState({}, '', path)
+    }
+  })
+
+  it('replaces the mounted popup on SPA navigation and ignores an out-of-order response', async () => {
+    await Hellotext.initialize('xy76ks', { popup: false })
+    const originalPath = window.location.href
+    window.history.replaceState({}, '', '/')
+    mockBusinessFetch(defaultBusiness({
+      popup: { id: 'general' },
+      popups: [{ id: 'general' }, { id: 'category' }],
+    }))
+    const requests = []
+    const resolve = jest.spyOn(API.popups, 'resolve').mockImplementation(
+      options => new Promise(complete => requests.push({ ...options, complete })),
+    )
+    const respond = (index, id) => {
+      const html = document.createElement('article')
+      html.id = id
+      requests[index].complete({ id, html })
+    }
+    const tick = () => new Promise(complete => setTimeout(complete, 0))
+
+    try {
+      const init = Hellotext.initialize('xy76ks')
+      await tick()
+      respond(0, 'general')
+      await init
+      expect(document.getElementById('general')).not.toBeNull()
+
+      window.history.pushState({}, '', '/electrohogar')
+      expect(document.getElementById('general')).toBeNull()
+      window.history.pushState({}, '', '/#/ofertas?utm_source=email')
+      window.history.replaceState({}, '', '/#!/ofertas?utm_source=sms')
+      expect(requests.map(({ path }) => path)).toEqual(['/', '/electrohogar', '/#/ofertas'])
+      expect(VisitCampaign.remembered).toEqual({ source: 'sms' })
+
+      respond(2, 'offers')
+      await tick()
+      respond(1, 'category')
+      await tick()
+      expect(document.getElementById('category')).toBeNull()
+      expect(document.getElementById('offers')).toBe(Hellotext.popup.data.html)
+    } finally {
+      resolve.mockRestore()
+      await Hellotext.initialize('xy76ks', { popup: false })
+      window.history.replaceState({}, '', originalPath)
+    }
   })
 })
