@@ -14,7 +14,7 @@ Use this guide to add Subscribe and Unsubscribe actions to your website. You wil
 
 Create a JavaScript file on the same HTTPS website as your pages. For example, if your website is `https://store.example.com`, publish the file at `https://store.example.com/hellotext-sw.js`.
 
-Copy the following code into that file. It displays Hellotext notifications, opens the notification's destination when clicked, and allows updated versions of the worker to activate while visitors still have your website open.
+Copy the following code into that file. It displays Hellotext notifications, opens the notification's destination when clicked, tells Hellotext when a notification is clicked or dismissed, and allows updated versions of the worker to activate while visitors still have your website open.
 
 If you already maintain a service worker for your website, add these handlers to that file and use its URL in the next step.
 
@@ -53,12 +53,27 @@ self.addEventListener('push', event => {
   )
 })
 
+const reportSeen = data => {
+  if (typeof data.seen_url !== 'string') return Promise.resolve()
+
+  return fetch(data.seen_url, { method: 'POST', mode: 'no-cors', keepalive: true }).catch(() => {})
+}
+
+self.addEventListener('notificationclose', event => {
+  const { data } = event.notification
+
+  if (!data || data.source !== 'hellotext') return
+
+  event.waitUntil(reportSeen(data))
+})
+
 self.addEventListener('notificationclick', event => {
   const { data } = event.notification
 
   if (!data || data.source !== 'hellotext') return
 
   event.notification.close()
+  event.waitUntil(reportSeen(data))
 
   let url
 
@@ -79,6 +94,12 @@ self.addEventListener('notificationclick', event => {
   )
 })
 ```
+
+### Why the worker reports clicks and dismissals
+
+Browsers do not tell Hellotext when a visitor reads a notification. Clicking or dismissing it is the sign that the visitor saw it, so the worker sends that to the `seen_url` included with every Hellotext notification, and the message is marked as seen in Hellotext. The report goes straight to Hellotext and does not delay opening the destination. If it fails, the notification works as usual.
+
+Some browsers, including Safari, do not report dismissed notifications to the worker. On those browsers only clicks are counted.
 
 Make sure the URL serves the JavaScript file with a JavaScript content type, such as `text/javascript`. Opening `/hellotext-sw.js` directly should show the script, rather than your website's HTML page or a not-found page.
 
