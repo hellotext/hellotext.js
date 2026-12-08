@@ -215,6 +215,7 @@ describe('Smart Alert initialization', () => {
       Hellotext.popup?.unmount()
       Hellotext.popup = undefined
       document.cookie = `${Popup.finishedKey('popup-id')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+      document.cookie = `${Popup.dismissedKey('popup-id')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
     })
 
     it('waits for an open popup, and does not show on this page once the visitor closes it', async () => {

@@ -122,6 +122,7 @@ export default class extends Controller {
     hasBubble: Boolean,
     id: String,
     linked: Boolean,
+    reshowAfterDays: { type: Number, default: 7 },
     rules: Object,
   }
 
@@ -312,7 +313,13 @@ export default class extends Controller {
    * @returns {void}
    */
   closeIfFinishedElsewhere(event) {
-    if (event.type === 'storage' && event.key !== Popup.finishedKey(this.idValue)) return
+    if (
+      event.type === 'storage' &&
+      event.key !== Popup.finishedKey(this.idValue) &&
+      event.key !== Popup.dismissedKey(this.idValue)
+    ) {
+      return
+    }
     if (event.type === 'pageshow' && !event.persisted) return
     if (this.submissionId || this.linkedValue || this.dismissed) return
 
@@ -337,8 +344,12 @@ export default class extends Controller {
   }
 
   /**
-   * Dismiss the entire popup and remember that choice in this browser, so later page
-   * loads skip it like a sent popup. A short link still opens it.
+   * Close the dialog.
+   *
+   * Before the visitor sends the popup, closing a bubble popup goes back to its bubble so
+   * they can open it again, and nothing is remembered. Any other popup is remembered as
+   * closed for the popup's `reshowAfterDays`, so later page loads skip it until then. Once
+   * sent, closing remembers it as sent. A short link still opens it either way.
    * Closing changes visibility; it does not cancel a submission or its delivery.
    *
    * @param {Event} [event] - Optional close-button interaction.
@@ -347,8 +358,20 @@ export default class extends Controller {
   close(event) {
     if (event) event.preventDefault()
 
+    if (!this.submissionId && this.hasBubbleValue && this.hasBubbleTarget && !this.linkedValue) {
+      this.dialogTarget.hidden = true
+      this.bubbleTarget.hidden = false
+      Hellotext.eventEmitter.dispatch('popup:closed')
+      this.reportActivity()
+      return
+    }
+
     this.dismissed = true
-    Popup.markFinished(this.idValue)
+    if (this.submissionId) {
+      Popup.markFinished(this.idValue)
+    } else {
+      Popup.markDismissed(this.idValue, this.reshowAfterDaysValue)
+    }
     this.dialogTarget.hidden = true
 
     if (this.hasBubbleTarget) this.bubbleTarget.hidden = true

@@ -502,7 +502,7 @@ describe("when initializing business metadata", () => {
 
     afterEach(() => {
       localStorage.clear()
-      document.cookie = 'hello_popup_submitted_dashboard-popup=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+      document.cookie = 'hello_popup_sent_dashboard-popup=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'
     })
 
     it('does not load it again', async () => {
@@ -1360,7 +1360,7 @@ describe('when resolving multiple popups', () => {
 
   it('resolves active popups on the server when multiple popups are pending', async () => {
     const pathSpy = jest.spyOn(PopupLoader, 'currentPath').mockReturnValue('/electrohogar')
-    localStorage.setItem('hello_popup_submitted_finished-popup', '1')
+    localStorage.setItem('hello_popup_sent_finished-popup', '1')
 
     mockBusinessFetch(defaultBusiness({
       popup: { id: 'finished-popup' },
@@ -1389,11 +1389,11 @@ describe('when resolving multiple popups', () => {
 
     resolveSpy.mockRestore()
     pathSpy.mockRestore()
-    localStorage.removeItem('hello_popup_submitted_finished-popup')
+    localStorage.removeItem('hello_popup_sent_finished-popup')
   })
 
   it('still resolves by route when only one active popup is unfinished', async () => {
-    localStorage.setItem('hello_popup_submitted_popup-a', '1')
+    localStorage.setItem('hello_popup_sent_popup-a', '1')
 
     mockBusinessFetch(defaultBusiness({
       popup: { id: 'popup-a' },
@@ -1412,7 +1412,7 @@ describe('when resolving multiple popups', () => {
 
     expect(resolveSpy).toHaveBeenCalledWith(expect.objectContaining({ finishedIds: ['popup-a'] }))
     resolveSpy.mockRestore()
-    localStorage.removeItem('hello_popup_submitted_popup-a')
+    localStorage.removeItem('hello_popup_sent_popup-a')
   })
 
   it('releases initialization when a new route cancels the pending initial popup', async () => {

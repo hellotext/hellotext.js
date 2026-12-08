@@ -88,13 +88,17 @@ The server renders the bubble and dialog hidden. Once the popup is mounted and i
 - With bubble mode enabled, the launcher appears first. Clicking it opens the dialog and hides the bubble.
 - Without bubble mode, the dialog opens immediately.
 
-Closing the popup hides both the dialog and the launcher.
+Closing a bubble popup before sending it goes back to the bubble, so the visitor can open it again; nothing is remembered. Closing any other popup, or one already sent, hides both the dialog and the launcher.
 
 Once the visitor opens the dialog, the [Smart Alert](/docs/push.md#show-a-smart-alert) does not show on that page. It can show on the next page load, unless the visitor allowed notifications in the popup.
 
-Once the visitor closes the popup, with the close button or the Escape key, or Hellotext accepts their submission, the browser remembers that popup and does not load it again, on any page or later visit. Verification is not required. The mark is kept in a `hello_popup_submitted_POPUP_ID` cookie on the store's root domain and in `localStorage`. Each one restores the other, and every visit renews the cookie. The mark covers only that popup, so another popup still shows. A popup opened from a link still opens.
+Once Hellotext accepts the visitor's submission, the browser remembers that popup and does not load it again, on any page or later visit. Verification is not required. The mark is kept in a `hello_popup_sent_POPUP_ID` cookie on the store's root domain and in `localStorage`. Each one restores the other, and every visit renews the cookie.
 
-If the same popup is open in another tab, or on a page the browser restores with the back button, it closes when the visitor sends or closes it. A tab that sent it keeps its completion screen. Changing the email or phone from the completion screen cancels the submission and forgets the mark until the visitor sends or closes the popup again.
+Once the visitor closes a popup without a bubble before sending it, with the close button or the Escape key, the browser skips it for the popup's `reshow_after_days` (the dashboard's "Show it again after" setting). The mark is a `hello_popup_dismissed_POPUP_ID` cookie that expires then, and `localStorage` keeps the time it runs out, so clearing cookies does not bring the popup back early. With 0 days the cookie lasts the browser session, so the popup shows again on the next visit.
+
+Both marks cover only that popup, so another popup still shows. A popup opened from a link still opens. The `hello_popup_submitted_POPUP_ID` mark older versions wrote for closings and submissions alike is ignored.
+
+If the same popup is open in another tab, or on a page the browser restores with the back button, it closes when the visitor sends or closes it. A tab that sent it keeps its completion screen. Changing the email or phone from the completion screen cancels the submission and forgets the sent mark until the visitor sends the popup again.
 
 The mark lives in that browser only. A different browser or device, a private window, or clearing the site's data shows the popup again. Browsers also limit how long script cookies and storage last: Chrome keeps the cookie for up to about 400 days, and Safari may clear both after 7 days without a visit.
 

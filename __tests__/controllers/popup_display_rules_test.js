@@ -59,6 +59,7 @@ describe('PopupController display rules', () => {
     window.sessionStorage.clear()
     // Closing a popup now remembers it like a sent one, in a cookie as well as localStorage.
     document.cookie = `${Popup.finishedKey('popup-id')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+    document.cookie = `${Popup.dismissedKey('popup-id')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
     Hellotext.activities.clear()
     jest.spyOn(Hellotext.eventEmitter, 'dispatch').mockImplementation(() => {})
   })
