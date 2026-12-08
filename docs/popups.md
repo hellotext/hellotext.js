@@ -96,6 +96,8 @@ Once Hellotext accepts the visitor's submission, the browser remembers that popu
 
 Once the visitor closes a popup without a bubble before sending it, with the close button or the Escape key, the browser skips it for the popup's `reshow_after_days` (the dashboard's "Show it again after" setting). The mark is a `hello_popup_dismissed_POPUP_ID` cookie that expires then, and `localStorage` keeps the time it runs out, so clearing cookies does not bring the popup back early. With 0 days the cookie lasts the browser session, so the popup shows again on the next visit.
 
+An image popup is only an image, with no form. A click on it opens its link in the same tab and counts as sending the popup: it is remembered as sent, so it never shows to that browser again. Closing it works as for any other popup.
+
 Both marks cover only that popup, so another popup still shows. A popup opened from a link still opens. The `hello_popup_submitted_POPUP_ID` mark older versions wrote for closings and submissions alike is ignored.
 
 If the same popup is open in another tab, or on a page the browser restores with the back button, it closes when the visitor sends or closes it. A tab that sent it keeps its completion screen. Changing the email or phone from the completion screen cancels the submission and forgets the sent mark until the visitor sends the popup again.
@@ -207,6 +209,6 @@ The popup reports its steps to Hellotext through `Hellotext.track`, with the pop
 
 - `popup.step_viewed` - The dialog shows the step: when it opens, after a bubble click, or when the visitor reaches the step. Showing the bubble alone does not report it.
 - `popup.step_started` - The first input in one of the step's fields. Focus alone does not report it.
-- `popup.step_completed` - The step passed validation and the visitor moved on to the next one. The last step never reports it: sending the popup completes it, and Hellotext counts the submission.
+- `popup.step_completed` - The step passed validation and the visitor moved on to the next one. The last step never reports it: sending the popup completes it, and Hellotext counts the submission. An image popup reports it for its image when the visitor clicks it, since it has no submission.
 
 Each one is sent once per session, popup, step and local day. A report that fails is sent again the next time, and a failed report never stops the popup.
