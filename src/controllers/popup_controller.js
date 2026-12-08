@@ -378,6 +378,20 @@ export default class extends Controller {
   }
 
   /**
+   * Follow an image popup's link, in this tab. The click counts as the visitor's sign-up: the
+   * popup is remembered as sent, so it never shows to this browser again, and the click is
+   * reported as the image step's completion. The report goes out with keepalive before the
+   * page unloads, so following the link does not cancel it.
+   *
+   * @returns {void}
+   */
+  follow() {
+    Popup.markFinished(this.idValue)
+    this.trackStep(STEP_COMPLETED, this.stepTargets[0])
+    this.hide()
+  }
+
+  /**
    * Hide the dialog and the launcher for the rest of this page without remembering
    * anything: the caller already did, or another tab or page did.
    *
@@ -960,7 +974,7 @@ export default class extends Controller {
    * @returns {void}
    */
   trackStepView() {
-    if (this.element.hidden || this.dialogTarget.hidden || !this.completedTarget.hidden) return
+    if (this.element.hidden || this.dialogTarget.hidden || this.completionShown) return
 
     this.trackStep(STEP_VIEWED, this.stepTargets[this.stepIndex])
   }
@@ -1033,7 +1047,7 @@ export default class extends Controller {
    * @returns {void}
    */
   reportActivity(
-    active = !this.element.hidden && !this.dialogTarget.hidden && this.completedTarget.hidden,
+    active = !this.element.hidden && !this.dialogTarget.hidden && !this.completionShown,
   ) {
     this.element.dispatchEvent(
       new CustomEvent('hellotext--popup:activity', { bubbles: true, detail: { active } }),
@@ -1797,6 +1811,11 @@ export default class extends Controller {
    *
    * @returns {HTMLElement | undefined} Step at the current index, if present.
    */
+  // An image popup has no completion section: its click closes it.
+  get completionShown() {
+    return this.hasCompletedTarget && !this.completedTarget.hidden
+  }
+
   get currentStep() {
     return this.stepTargets[this.stepIndex]
   }

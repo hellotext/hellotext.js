@@ -80,6 +80,7 @@ describe('PopupController', () => {
     controller.bubbleTarget = bubble
     controller.dialogTarget = dialog
     controller.completedTarget = completed
+    controller.hasCompletedTarget = true
     controller.globalErrorTarget = globalError
     controller.stepTargets = [stepOne, stepTwo]
     controller.inputTargets = [emailInput, phoneInput]
@@ -2109,6 +2110,45 @@ describe('PopupController', () => {
       await flush()
 
       expect(Hellotext.track).toHaveBeenCalledTimes(3)
+    })
+
+    // An image popup is one step, its image, with no form and no completion section.
+    const buildImagePopup = () => {
+      const popup = buildController({ hasBubble: false })
+      const image = document.createElement('div')
+      image.dataset.stepId = 'image-step'
+      popup.dialog.replaceChildren(image)
+      controller.stepTargets = [image]
+      controller.inputTargets = []
+      controller.hasCompletedTarget = false
+      controller.completedTarget = undefined
+
+      return { ...popup, image }
+    }
+
+    it('reports an image popup viewed and active while it shows', async () => {
+      const { element } = buildImagePopup()
+      const activity = jest.fn()
+      element.addEventListener('hellotext--popup:activity', activity)
+
+      controller.showInitialState()
+      controller.reportActivity()
+      await flush()
+
+      expect(Hellotext.track).toHaveBeenCalledWith(...stepReport('popup.step_viewed', 'image-step'))
+      expect(activity.mock.calls.at(-1)[0].detail).toEqual({ active: true })
+    })
+
+    it('counts a click on an image popup as its sign-up and reports it', async () => {
+      const { element } = buildImagePopup()
+
+      controller.showInitialState()
+      controller.follow()
+      await flush()
+
+      expect(Hellotext.track).toHaveBeenCalledWith(...stepReport('popup.step_completed', 'image-step'))
+      expect(Popup.sent('popup-id')).toBe(true)
+      expect(element.hidden).toBe(true)
     })
 
     it('keeps the popup working when the report fails', async () => {
