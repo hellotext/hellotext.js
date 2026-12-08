@@ -1476,6 +1476,32 @@ describe('PopupController', () => {
       expect(element.hidden).toBe(true)
     })
 
+    it('hides a bubble popup, bubble included, when another tab sends it', () => {
+      const { element, bubble } = buildController({ hasBubble: true })
+      controller.connect()
+
+      Popup.markFinished('popup-id')
+      window.dispatchEvent(new StorageEvent('storage', { key: Popup.finishedKey('popup-id') }))
+
+      expect(element.hidden).toBe(true)
+      expect(bubble.hidden).toBe(true)
+    })
+
+    it('keeps the end of a closing made elsewhere when the back-forward cache restores the page', () => {
+      const closedAt = Date.now()
+      jest.spyOn(Date, 'now').mockReturnValue(closedAt)
+      const { element } = buildController({ hasBubble: false, reshowAfterDays: 7 })
+      controller.connect()
+      Popup.markDismissed('popup-id', 7)
+      const until = localStorage.getItem(Popup.dismissedKey('popup-id'))
+
+      Date.now.mockReturnValue(closedAt + 6 * 24 * 60 * 60 * 1000)
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+
+      expect(element.hidden).toBe(true)
+      expect(localStorage.getItem(Popup.dismissedKey('popup-id'))).toBe(until)
+    })
+
     it('stays hidden when another tab sent it while its HTML was loading', () => {
       const { element } = buildController({ hasBubble: false })
       Popup.markFinished('popup-id')

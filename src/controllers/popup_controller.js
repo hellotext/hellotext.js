@@ -323,7 +323,9 @@ export default class extends Controller {
     if (event.type === 'pageshow' && !event.persisted) return
     if (this.submissionId || this.linkedValue || this.dismissed) return
 
-    if (Popup.finished(this.idValue)) this.close()
+    // Hidden, not closed: closing would bring a bubble popup back to its bubble, and would
+    // restart the pause after closing that the other tab or page already started.
+    if (Popup.finished(this.idValue)) this.hide()
   }
 
   /**
@@ -366,12 +368,23 @@ export default class extends Controller {
       return
     }
 
-    this.dismissed = true
     if (this.submissionId) {
       Popup.markFinished(this.idValue)
     } else {
       Popup.markDismissed(this.idValue, this.reshowAfterDaysValue)
     }
+
+    this.hide()
+  }
+
+  /**
+   * Hide the dialog and the launcher for the rest of this page without remembering
+   * anything: the caller already did, or another tab or page did.
+   *
+   * @returns {void}
+   */
+  hide() {
+    this.dismissed = true
     this.dialogTarget.hidden = true
 
     if (this.hasBubbleTarget) this.bubbleTarget.hidden = true
