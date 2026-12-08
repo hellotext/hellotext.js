@@ -148,7 +148,8 @@ class PopupLoader {
 
   // A popup the visitor never opens releases the Smart Alert. Once the visitor opens the
   // popup, the alert is done for this page; completing or closing the popup marks it
-  // finished, so the next page load skips the popup and the alert can show there.
+  // finished (a closing only until the popup's pause after closing runs out), so the next
+  // page load skips the popup and the alert can show there.
   popupActivity(active) {
     if (active) {
       this.popupOpened = true

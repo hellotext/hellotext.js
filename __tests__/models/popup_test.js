@@ -37,14 +37,71 @@ describe('Popup', () => {
   })
 
   describe('remembering a sent or closed popup', () => {
-    const key = 'hello_popup_submitted_popup-id'
+    const key = 'hello_popup_sent_popup-id'
+    const dismissedKey = 'hello_popup_dismissed_popup-id'
+    const legacyKey = 'hello_popup_submitted_popup-id'
     const clearCookie = () => {
       document.cookie = `${key}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+    }
+    const clearDismissedCookie = () => {
+      document.cookie = `${dismissedKey}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
     }
 
     afterEach(() => {
       localStorage.clear()
       clearCookie()
+      clearDismissedCookie()
+      document.cookie = `${legacyKey}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+    })
+
+    it('keeps a closing in a cookie and its end in localStorage', () => {
+      const closedAt = Date.now()
+      jest.spyOn(Date, 'now').mockReturnValue(closedAt)
+
+      Popup.markDismissed('popup-id', 7)
+
+      expect(document.cookie).toContain(`${dismissedKey}=1`)
+      expect(Number(localStorage.getItem(dismissedKey))).toBe(closedAt + 7 * 24 * 60 * 60 * 1000)
+      expect(Popup.finished('popup-id')).toBe(true)
+      expect(Popup.sent('popup-id')).toBe(false)
+    })
+
+    it('restores the closing cookie from localStorage while the closing lasts', () => {
+      Popup.markDismissed('popup-id', 7)
+      clearDismissedCookie()
+
+      expect(Popup.finished('popup-id')).toBe(true)
+      expect(document.cookie).toContain(`${dismissedKey}=1`)
+    })
+
+    it('shows the popup again once the closing runs out', () => {
+      const closedAt = Date.now()
+      jest.spyOn(Date, 'now').mockReturnValue(closedAt)
+      Popup.markDismissed('popup-id', 1)
+      clearDismissedCookie()
+
+      Date.now.mockReturnValue(closedAt + 24 * 60 * 60 * 1000)
+
+      expect(Popup.finished('popup-id')).toBe(false)
+      expect(localStorage.getItem(dismissedKey)).toBeNull()
+    })
+
+    it('keeps a closing of 0 days in the session cookie only', () => {
+      Popup.markDismissed('popup-id', 0)
+
+      expect(Popup.finished('popup-id')).toBe(true)
+      expect(localStorage.getItem(dismissedKey)).toBeNull()
+
+      clearDismissedCookie()
+
+      expect(Popup.finished('popup-id')).toBe(false)
+    })
+
+    it('ignores the mark older SDKs wrote for closings and sends alike', () => {
+      document.cookie = `${legacyKey}=1; path=/`
+      localStorage.setItem(legacyKey, '1')
+
+      expect(Popup.finished('popup-id')).toBe(false)
     })
 
     it('is not remembered until the popup is sent or closed', () => {
@@ -112,7 +169,7 @@ describe('Popup', () => {
       Popup.markFinished('bad id;')
 
       expect(Popup.finished('bad id;')).toBe(false)
-      expect(document.cookie).not.toContain('hello_popup_submitted_')
+      expect(document.cookie).not.toContain('hello_popup_sent_')
       expect(localStorage.length).toBe(0)
     })
   })

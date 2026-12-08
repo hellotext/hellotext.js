@@ -1,17 +1,25 @@
 import Hellotext from '../hellotext'
 import { Page } from './page'
 
+const TEN_YEARS = 10 * 365 * 24 * 60 * 60 // in seconds
+
 class Cookies {
-  static set(name, value) {
+  /**
+   * @param {String} name
+   * @param {String} value
+   * @param {Object} [options]
+   * @param {Number|null} [options.maxAge] - Lifetime in seconds; null makes a session cookie.
+   */
+  static set(name, value, { maxAge = TEN_YEARS } = {}) {
     if (typeof document !== 'undefined') {
       const secure = window.location.protocol === 'https:' ? '; Secure' : ''
       const domain = Page.getRootDomain()
-      const maxAge = 10 * 365 * 24 * 60 * 60 // 10 years in seconds
+      const lifetime = maxAge === null ? '' : `; max-age=${maxAge}`
 
       if (domain) {
-        document.cookie = `${name}=${value}; path=/${secure}; domain=${domain}; max-age=${maxAge}; SameSite=Lax`
+        document.cookie = `${name}=${value}; path=/${secure}; domain=${domain}${lifetime}; SameSite=Lax`
       } else {
-        document.cookie = `${name}=${value}; path=/${secure}; max-age=${maxAge}; SameSite=Lax`
+        document.cookie = `${name}=${value}; path=/${secure}${lifetime}; SameSite=Lax`
       }
     }
 

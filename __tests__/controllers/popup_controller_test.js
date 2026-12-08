@@ -17,6 +17,7 @@ describe('PopupController', () => {
     hasBubble = true,
     id = 'popup-id',
     linked = false,
+    reshowAfterDays = 7,
   } = {}) => {
     const element = document.createElement('article')
     const bubble = document.createElement('button')
@@ -96,6 +97,7 @@ describe('PopupController', () => {
     controller.deviceValue = device
     controller.idValue = id
     controller.linkedValue = linked
+    controller.reshowAfterDaysValue = reshowAfterDays
     // Before initialize(): that is where the controller builds its display rules.
     controller.rulesValue = { lanes: [] }
     controller.initialize()
@@ -144,6 +146,7 @@ describe('PopupController', () => {
     // Closing a popup remembers it, so clear the mark before the next popup connects.
     localStorage.clear()
     document.cookie = `${Popup.finishedKey('popup-id')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+    document.cookie = `${Popup.dismissedKey('popup-id')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
   })
 
   // A rule may target any of the three campaign parameters. The URL the visitor is on answers
@@ -1386,6 +1389,49 @@ describe('PopupController', () => {
       expect(finished()).toBe(true)
     })
 
+    it('keeps a closed popup away for its reshow days, then shows it again', () => {
+      const closedAt = Date.now()
+      jest.spyOn(Date, 'now').mockReturnValue(closedAt)
+      buildController({ hasBubble: false, reshowAfterDays: 3 })
+      controller.connect()
+
+      controller.close()
+
+      expect(Number(localStorage.getItem(Popup.dismissedKey('popup-id')))).toBe(
+        closedAt + 3 * 24 * 60 * 60 * 1000,
+      )
+
+      document.cookie = `${Popup.dismissedKey('popup-id')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+      Date.now.mockReturnValue(closedAt + 3 * 24 * 60 * 60 * 1000 + 1)
+
+      expect(finished()).toBe(false)
+    })
+
+    it('goes back to the bubble when the visitor closes a bubble popup, and remembers nothing', () => {
+      const { element, bubble, dialog } = buildController({ hasBubble: true })
+      controller.connect()
+      controller.open()
+
+      controller.close()
+
+      expect(element.hidden).toBe(false)
+      expect(bubble.hidden).toBe(false)
+      expect(dialog.hidden).toBe(true)
+      expect(finished()).toBe(false)
+    })
+
+    it('remembers a sent bubble popup as sent when the visitor closes it', async () => {
+      const fields = buildController({ hasBubble: true })
+      controller.connect()
+      controller.open()
+      await sendPopup(fields)
+
+      controller.close()
+
+      expect(Popup.sent('popup-id')).toBe(true)
+      expect(fields.bubble.hidden).toBe(true)
+    })
+
     it('remembers a popup the visitor closed with Escape', () => {
       buildController({ hasBubble: false })
       controller.connect()
@@ -1430,6 +1476,32 @@ describe('PopupController', () => {
       expect(element.hidden).toBe(true)
     })
 
+    it('hides a bubble popup, bubble included, when another tab sends it', () => {
+      const { element, bubble } = buildController({ hasBubble: true })
+      controller.connect()
+
+      Popup.markFinished('popup-id')
+      window.dispatchEvent(new StorageEvent('storage', { key: Popup.finishedKey('popup-id') }))
+
+      expect(element.hidden).toBe(true)
+      expect(bubble.hidden).toBe(true)
+    })
+
+    it('keeps the end of a closing made elsewhere when the back-forward cache restores the page', () => {
+      const closedAt = Date.now()
+      jest.spyOn(Date, 'now').mockReturnValue(closedAt)
+      const { element } = buildController({ hasBubble: false, reshowAfterDays: 7 })
+      controller.connect()
+      Popup.markDismissed('popup-id', 7)
+      const until = localStorage.getItem(Popup.dismissedKey('popup-id'))
+
+      Date.now.mockReturnValue(closedAt + 6 * 24 * 60 * 60 * 1000)
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+
+      expect(element.hidden).toBe(true)
+      expect(localStorage.getItem(Popup.dismissedKey('popup-id'))).toBe(until)
+    })
+
     it('stays hidden when another tab sent it while its HTML was loading', () => {
       const { element } = buildController({ hasBubble: false })
       Popup.markFinished('popup-id')
@@ -1459,6 +1531,7 @@ describe('PopupController', () => {
       expect(element.hidden).toBe(false)
       localStorage.removeItem(Popup.finishedKey('other-popup'))
       document.cookie = `${Popup.finishedKey('other-popup')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+      document.cookie = `${Popup.dismissedKey('other-popup')}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
     })
 
     it('closes when the back-forward cache restores a page after the popup was sent elsewhere', () => {
