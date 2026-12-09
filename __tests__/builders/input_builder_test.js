@@ -115,3 +115,44 @@ describe('when the input is a phone number', () => {
     expect(input.value).toEqual('+598')
   })
 })
+
+describe('when the input offers choices', () => {
+  const data = {
+    label: 'Document type',
+    type: 'text',
+    required: true,
+    placeholder: 'Pick one',
+    kind: 'text',
+    property: 'xybz',
+    choices: ['Passport', 'ID card'],
+  }
+
+  it('builds a select named after the property', () => {
+    const article = InputBuilder.build(data)
+    const select = article.querySelector('select')
+
+    expect(article.querySelector('input')).toBeNull()
+    expect(article.querySelector('label').getAttribute('for')).toEqual('property_by_id[xybz]')
+    expect(select.name).toEqual('property_by_id[xybz]')
+    expect(select.required).toEqual(true)
+  })
+
+  it('offers the choices in order after an empty placeholder option', () => {
+    const select = InputBuilder.build(data).querySelector('select')
+    const values = Array.from(select.options, option => option.value)
+
+    expect(values).toEqual(['', ...data.choices])
+    expect(select.options[0].disabled).toEqual(true)
+    expect(select.value).toEqual('')
+  })
+
+  it('stays invalid while required and nothing is picked', () => {
+    const select = InputBuilder.build(data).querySelector('select')
+
+    expect(select.checkValidity()).toEqual(false)
+
+    select.value = data.choices[1]
+
+    expect(select.checkValidity()).toEqual(true)
+  })
+})

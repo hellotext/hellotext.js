@@ -146,6 +146,10 @@ Hellotext.on('form:completed', (form) => {
 
 The data in the from will differ based on the inputs you have configured on the dashboard.
 
+A Text or Number field set to "Choose from a list" on the dashboard renders as a `<select>`
+instead of an `<input>`. Its first option is empty and shows the placeholder, so a required
+list stays invalid until a value is picked; style it alongside inputs with `select` and `select:invalid`.
+
 ### Understanding form's layout
 
 Hellotext assumes a fixed layout for forms, which are in order of Header, Inputs, Button and Notice.
