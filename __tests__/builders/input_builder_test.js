@@ -146,6 +146,16 @@ describe('when the input offers choices', () => {
     expect(select.value).toEqual('')
   })
 
+  it('keeps the placeholder selected when mounted through its HTML', () => {
+    const container = document.createElement('div')
+    container.insertAdjacentHTML('afterbegin', InputBuilder.build(data).outerHTML)
+
+    const select = container.querySelector('select')
+
+    expect(select.value).toEqual('')
+    expect(select.checkValidity()).toEqual(false)
+  })
+
   it('stays invalid while required and nothing is picked', () => {
     const select = InputBuilder.build(data).querySelector('select')
 
