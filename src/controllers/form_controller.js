@@ -105,7 +105,7 @@ export default class extends Controller {
     }
 
     this.buttonTarget.style.display = 'none'
-    this.element.querySelectorAll('input').forEach(input => (input.disabled = true))
+    this.element.querySelectorAll('input, select').forEach(input => (input.disabled = true))
 
     this.completed()
   }
